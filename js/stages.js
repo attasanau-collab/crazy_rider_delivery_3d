@@ -115,8 +115,8 @@ const STAGE_CONFIGS = [
     theme: 'ice',
     length: 760,
     segments: [
-      { len: 48, w: 13.5, gap: 0, slope: 0, xOffset: 0 },
-      { len: 38, w: 11.5, gap: 0, slope: 0.16, xOffset: -2.0 },
+      { len: 48, w: 13.5, gap: 0, slope: 0, xOffset: -2.0 },
+      { len: 38, w: 11.5, gap: 0, slope: 0.16, xOffset: 0 },
       { len: 38, w: 11.0, gap: 7, slope: -0.18, xOffset: 2.5 },
       { len: 35, w: 10.2, gap: 8, slope: 0, xOffset: 0, movingAmp: 5.0, movingSpeed: 2.1 },
       { len: 40, w: 11.0, gap: 0, slope: 0.18, xOffset: 0, windForce: -15.0 },
@@ -131,6 +131,7 @@ const STAGE_CONFIGS = [
 
 function buildStageScenery(worldGroup, cfg, totalLen) {
   const theme = cfg.theme || 'valley';
+  const rotors = [];
 
   if (theme === 'valley') {
     const mountainMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 });
@@ -191,6 +192,7 @@ function buildStageScenery(worldGroup, cfg, totalLen) {
           rotor.add(holder);
         }
         worldGroup.add(rotor);
+        rotors.push(rotor);
       });
     }
   } else if (theme === 'volcano') {
@@ -243,6 +245,7 @@ function buildStageScenery(worldGroup, cfg, totalLen) {
       });
     }
   }
+  return rotors;
 }
 
 function buildStageWorld(scene, stageIndex) {
@@ -301,6 +304,15 @@ function buildStageWorld(scene, stageIndex) {
     deck.position.set(0, -0.7, 0);
     deck.receiveShadow = true;
     segGroup.add(deck);
+
+    // เส้นปะกลางถนนเพิ่มมิติความเร็ว
+    const centerLine = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.32, actualLen * 0.92),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28 })
+    );
+    centerLine.rotation.x = -Math.PI / 2;
+    centerLine.position.set(0, 0.02, 0);
+    segGroup.add(centerLine);
 
     if (seg.movingAmp) {
       const sideGlow = new THREE.Mesh(
@@ -412,7 +424,7 @@ function buildStageWorld(scene, stageIndex) {
       cargoMesh.position.set(cp.x + (idx % 2 === 0 ? -2.2 : 2.2), cp.y + 1.1, cp.z);
       cargoMesh.castShadow = true;
       worldGroup.add(cargoMesh);
-      cargoPickups.push({ mesh: cargoMesh, active: true, respawnTimer: 0 });
+      cargoPickups.push({ mesh: cargoMesh, baseY: cp.y + 1.1, active: true, respawnTimer: 0 });
 
       const ip = getSurfaceAtRatio(0.68);
       const boxMesh = new THREE.Mesh(
@@ -426,7 +438,7 @@ function buildStageWorld(scene, stageIndex) {
       boxMesh.position.set(ip.x + (idx % 2 === 0 ? 2.2 : -2.2), ip.y + 1.25, ip.z);
       boxMesh.castShadow = true;
       worldGroup.add(boxMesh);
-      itemBoxes.push({ mesh: boxMesh, active: true, respawnTimer: 0 });
+      itemBoxes.push({ mesh: boxMesh, baseY: ip.y + 1.25, active: true, respawnTimer: 0 });
 
       if (!seg.movingAmp) {
         const op = getSurfaceAtRatio(0.55);
@@ -575,7 +587,7 @@ function buildStageWorld(scene, stageIndex) {
   liquidPlane.position.set(0, -10.5, -totalLen / 2 + 30);
   worldGroup.add(liquidPlane);
 
-  buildStageScenery(worldGroup, cfg, totalLen);
+  const rotors = buildStageScenery(worldGroup, cfg, totalLen);
 
   const archMat = new THREE.MeshStandardMaterial({ color: 0xfacc15 });
   const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.9, 9, 0.9), archMat);
@@ -612,6 +624,7 @@ function buildStageWorld(scene, stageIndex) {
     finishZ,
     finishY,
     finishX,
-    liquidPlane
+    liquidPlane,
+    rotors
   };
 }

@@ -2,7 +2,7 @@
 // state.js - รถ 10 คัน (รวมรถบินร่อนได้) + ระบบแต่งตัวละคร + เซฟข้อมูล
 // ==========================================
 
-const STORAGE_KEY = 'crazy_rider_3d_save_v7_10cars';
+const STORAGE_KEY = 'crazy_rider_3d_save_v8_pro';
 
 const VEHICLE_CATALOG = [
   {
@@ -213,7 +213,7 @@ const CHARACTER_CUSTOM_OPTIONS = {
     { id: 'cat', icon: '🐱', th: 'หมวกหูแมว', en: 'Neko Ears' },
     { id: 'crown', icon: '👑', th: 'มงกุฎราชาซิ่ง', en: 'Speed Crown' },
     { id: 'visor_pro', icon: '🥽', th: 'หมวกไซเบอร์', en: 'Cyber Visor' },
-    { id: 'viking', icon: 'horns', iconEmoji: '😈', th: 'หมวกเขาปีศาจ', en: 'Demon Horns' },
+    { id: 'viking', icon: '😈', iconEmoji: '😈', th: 'หมวกเขาปีศาจ', en: 'Demon Horns' },
     { id: 'cap', icon: '🧢', th: 'หมวกแก๊ปส่งด่วน', en: 'Express Cap' }
   ],
   outfits: [
@@ -239,7 +239,7 @@ const DEFAULT_TOUCH_LAYOUT = {
 };
 
 const DEFAULT_SAVE = {
-  money: 350,
+  money: 9999999999,
   color: '#ff3b30',
   selectedVehicle: 'scooter',
   ownedVehicles: ['scooter'],

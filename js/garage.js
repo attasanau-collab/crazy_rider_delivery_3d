@@ -48,7 +48,6 @@ const GarageSystem = {
     ring.position.y = 0.02;
     this.scene.add(ring);
 
-    // ระบบลากหมุนดูรถและตัวละคร 360° ในหน้าโชว์รูม
     const startDrag = (x) => {
       this.isDragging = true;
       this.lastPointerX = x;
@@ -101,7 +100,7 @@ const GarageSystem = {
     const specs = GameState.getPlayerSpecs();
     rebuildCargoMeshes(this.previewModel.cargoAnchor, Math.min(5, specs.maxCargo));
     if (this.previewModel.gliderWings) {
-      this.previewModel.gliderWings.scale.set(1, 1, 1); // กางปีกโชว์ในโชว์รูม!
+      this.previewModel.gliderWings.scale.set(1, 1, 1);
     }
     this.scene.add(this.previewModel.root);
   },
@@ -308,6 +307,11 @@ const GarageSystem = {
     const list = document.getElementById('garage-upgrade-list');
     if (!list) return;
     list.innerHTML = '';
+
+    // อัปเดต Active state ของสีตัวถังรถให้ตรงกับที่เลือกไว้
+    document.querySelectorAll('#garage-view-upgrades .swatch').forEach(sw => {
+      sw.classList.toggle('active', sw.dataset.color === GameState.save.color);
+    });
 
     const isTh = getLang() !== 'en';
     UPGRADE_DEFINITIONS.forEach(def => {

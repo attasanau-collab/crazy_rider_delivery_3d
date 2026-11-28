@@ -116,6 +116,7 @@ const NetLobby = {
           id: 'host',
           name: 'RIDER 01 (HOST)',
           color: GameState.save.color,
+          character: GameState.save.character,
           vehicleType: GameState.save.selectedVehicle,
           upgrades: GameState.save.upgrades
         }
@@ -165,6 +166,7 @@ const NetLobby = {
             id: conn.peer,
             name: `RIDER 0${this.currentRoom.players.length + 1}`,
             color: data.color || '#007aff',
+            character: data.character || GameState.save.character,
             vehicleType: data.vehicleType || 'scooter',
             upgrades: data.upgrades || { engine: 1, accel: 1, handling: 1, rack: 1 }
           };
@@ -226,6 +228,7 @@ const NetLobby = {
           type: 'JOIN_REQ',
           password: (password || '').trim(),
           color: GameState.save.color,
+          character: GameState.save.character,
           vehicleType: GameState.save.selectedVehicle,
           upgrades: GameState.save.upgrades
         });

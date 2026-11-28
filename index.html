@@ -22,8 +22,12 @@
     </div>
   </div>
 
-  <!-- Fullscreen 3D Canvas (Used for Live Menu Diorama, Garage & Gameplay) -->
+  <!-- Fullscreen 3D Canvas -->
   <div id="game-container"></div>
+
+  <!-- Speed Lines & Hit Flash FX -->
+  <div id="speed-lines-fx" class="speed-lines-fx hidden"></div>
+  <div id="screen-flash-fx" class="screen-flash-fx hidden"></div>
 
   <!-- Lock-On Reticles -->
   <div id="lock-reticle-p1" class="lock-reticle">
@@ -44,15 +48,25 @@
       <div class="hud-card stage-info">
         <span id="hud-stage-title">ด่านที่ 01</span>
         <span id="hud-diff-badge" class="badge">ปานกลาง</span>
+        <span id="hud-rank-badge" class="rank-badge">อันดับ #1</span>
       </div>
       <div class="hud-card money-info">
         <span class="currency-tag">$</span>
         <span id="hud-money">250</span>
+        <span id="hud-combo-badge" class="combo-badge hidden">🔥 COMBO x2</span>
       </div>
       <div class="hud-top-actions">
         <button id="btn-fullscreen-hud" class="hud-btn" title="ขยายเต็มจอ">⛶ <span data-i18n="btn_fs">เต็มจอ</span></button>
         <button id="btn-edit-touch-hud" class="hud-btn hidden" title="ตั้งค่าปุ่มมือถือ">🎛️ <span data-i18n="btn_edit_pad">จัดปุ่ม</span></button>
         <button id="btn-pause-hud" class="hud-btn" data-i18n="btn_menu_esc">เมนูหลัก</button>
+      </div>
+    </div>
+
+    <!-- Live Race Progress Minimap -->
+    <div id="race-minimap" class="race-minimap">
+      <div class="minimap-track">
+        <div class="minimap-finish">🏁</div>
+        <div id="minimap-dots"></div>
       </div>
     </div>
 
@@ -67,7 +81,7 @@
         <span><span data-i18n="cargo">พัสดุ</span> <b id="p1-cargo">2</b>/<b id="p1-max-cargo">8</b></span>
         <span><span data-i18n="dist">ระยะ</span> <b id="p1-dist">0</b>%</span>
       </div>
-      <!-- Glide / Flight Energy Bar (Shown when airborne/gliding) -->
+      <!-- Glide / Flight Energy Bar -->
       <div id="p1-glide-wrap" class="skill-bar-wrap hidden">
         <div class="skill-label-row">
           <span style="color:#facc15;">🪂 <span data-i18n="glide_energy">พลังงานร่อนบิน</span></span>
@@ -114,13 +128,16 @@
       </div>
     </div>
 
+    <!-- Countdown Overlay -->
+    <div id="countdown-banner" class="countdown-banner hidden">3</div>
+
     <div id="wasted-banner" class="wasted-banner hidden">
       <div class="wasted-title" data-i18n="wasted_title">💥 รถระเบิด!</div>
       <div id="wasted-sub" class="wasted-sub">โดนอุปสรรคจนพลังชีวิตหมด! กำลังกู้ซากรถ...</div>
     </div>
     <div id="toast-msg" class="toast hidden"></div>
 
-    <!-- Mobile Touch Controls (Left Analog Joystick + Right Jump/Glide & Skill Slots) -->
+    <!-- Mobile Touch Controls -->
     <div id="mobile-controls" class="hidden">
       <div id="touch-joystick" class="custom-pad-btn joystick-zone" data-btn-key="joystick">
         <div class="joystick-base">
@@ -209,11 +226,11 @@
 
       <div class="sidebar-footer">
         <div class="key-hint" data-i18n="drag_rotate_hint">🔄 <b>ลากเมาส์หรือนิ้วบนฉาก 3D</b> เพื่อหมุนดูรถและตัวละคร 360°</div>
-        <div class="key-hint" data-i18n="footer_ctrl"><b>ปุ่มบังคับ:</b> WASD • SPACE x2 ค้าง (ร่อนบิน 3 วิ) • <b>Q (สกิล)</b></div>
+        <div class="key-hint" data-i18n="footer_ctrl"><b>ปุ่มบังคับ:</b> WASD • SPACE x2 ค้าง (ร่อนบิน 3 วิ) • <b>Q (สกิล)</b> • <b>E (ไอเทม)</b></div>
       </div>
     </aside>
 
-    <!-- Context Drawer Panels (Slide-in alongside the live 3D scooter scene) -->
+    <!-- Context Drawer Panels -->
     <main class="drawer-area">
       <!-- Panel: Singleplayer Launch -->
       <section id="panel-play" class="glass-panel hidden">
@@ -393,7 +410,7 @@
         </div>
       </section>
 
-      <!-- Panel: Options & Graphics / Language / Mobile Settings -->
+      <!-- Panel: Options -->
       <section id="panel-options" class="glass-panel hidden">
         <div class="panel-header">
           <div class="panel-title-row">
@@ -486,10 +503,7 @@
     </main>
   </div>
 
-  <!-- ==========================================
-       DEDICATED FULLSCREEN SHOWROOM & CHARACTER STUDIO PAGE
-       (หน้าแยกสำหรับซื้อรถ 10 คัน + แต่งรถ + แต่งตัวละคร + หมุนดู 360°)
-       ========================================== -->
+  <!-- DEDICATED FULLSCREEN SHOWROOM & CHARACTER STUDIO PAGE -->
   <div id="garage-page" class="garage-page hidden">
     <header class="garage-topbar">
       <div class="garage-top-left">
@@ -506,13 +520,13 @@
     </header>
 
     <div class="garage-split-layout">
-      <!-- Left: 3D Turntable Viewport (Interactive 360° Drag Rotate) -->
+      <!-- Left: 3D Turntable Viewport -->
       <div class="garage-stage-wrap">
         <div id="garage-3d-canvas" class="garage-3d-canvas"></div>
         <div class="garage-rotate-badge" data-i18n="drag_rotate_360">🔄 ลากเมาส์หรือนิ้วเพื่อหมุนดู 360°</div>
       </div>
 
-      <!-- Right: 3 Tabs (10 Vehicles Shop, Character Customization, Upgrades & Paint) -->
+      <!-- Right: 3 Tabs -->
       <div class="garage-controls-pane">
         <div class="mp-tabs">
           <button id="garage-tab-vehicles" class="mp-tab active" data-i18n="tab_vehicles_10">🏍️ ซื้อรถ (10 คัน)</button>

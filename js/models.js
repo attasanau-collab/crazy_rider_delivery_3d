@@ -1,5 +1,5 @@
 // ==========================================
-// models.js - โมเดล 3D รถ 10 สไตล์ (รวมรถบินปีกพับได้) + ตัวละครแต่งได้เต็มรูปแบบ
+// models.js - โมเดล 3D รถ 10 สไตล์ (รวมรถบินปีกพับได้) + ตัวละครแต่งได้เต็มรูปแบบ + ไอพ่นเทอร์โบ
 // ==========================================
 
 function createScooterRiderModel(options = {}) {
@@ -132,7 +132,6 @@ function createScooterRiderModel(options = {}) {
     halo.position.set(0, 0.68, 0.1);
     root.add(halo);
   } else {
-    // Classic Scooter
     const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.44, 2.08), bodyMat);
     chassis.position.set(0, 0.55, 0);
     chassis.castShadow = true;
@@ -145,7 +144,7 @@ function createScooterRiderModel(options = {}) {
     root.add(frontShield);
   }
 
-  // ปีกร่อนเวหา (Glider Wings) สำหรับรถที่บินได้ 5 คัน (จะกางออกเมื่อกดกระโดดค้างครั้งที่ 2!)
+  // ปีกร่อนเวหา (Glider Wings) สำหรับรถที่บินได้ 5 คัน
   if (isFlyingVehicle) {
     gliderWings = new THREE.Group();
     gliderWings.position.set(0, 0.85, 0.1);
@@ -160,7 +159,7 @@ function createScooterRiderModel(options = {}) {
     rightWing.rotation.y = -0.22;
 
     gliderWings.add(leftWing, rightWing);
-    gliderWings.scale.set(0.25, 1, 0.4); // พับเก็บตอนวิ่งปกติ
+    gliderWings.scale.set(0.25, 1, 0.4);
     root.add(gliderWings);
   }
 
@@ -184,6 +183,16 @@ function createScooterRiderModel(options = {}) {
   );
   taillight.position.set(0, 0.74, 1.08);
   root.add(taillight);
+
+  // เปลวไฟไอพ่นท้ายรถ (Turbo Flame)
+  const turboFlame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.24, 1.15, 10),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 })
+  );
+  turboFlame.rotation.x = Math.PI / 2;
+  turboFlame.position.set(0, 0.62, 1.65);
+  turboFlame.visible = false;
+  root.add(turboFlame);
 
   // ล้อ / ไอพ่นลอยฟ้า
   const wheelRadius = vehicleType === 'monster' ? 0.52 : (vehicleType === 'dirtbike' || vehicleType === 'quad_atv' ? 0.43 : 0.36);
@@ -265,7 +274,7 @@ function createScooterRiderModel(options = {}) {
   root.add(rack);
 
   // ==========================================
-  // 2. ตัวละครคนขับ (แต่งชุด, หมวก, กระจกหมวก, ผ้าพันคอได้!)
+  // 2. ตัวละครคนขับ
   // ==========================================
   const riderGroup = new THREE.Group();
   riderGroup.position.set(0, vehicleType === 'monster' ? 1.05 : 0.88, -0.15);
@@ -279,7 +288,6 @@ function createScooterRiderModel(options = {}) {
   torso.castShadow = true;
   riderGroup.add(torso);
 
-  // แถบตกแต่งชุด
   const stripe = new THREE.Mesh(
     new THREE.BoxGeometry(0.64, 0.14, 0.44),
     new THREE.MeshStandardMaterial({ color: scarfColor, roughness: 0.4 })
@@ -300,7 +308,6 @@ function createScooterRiderModel(options = {}) {
   visor.position.set(0, 1.02, -0.28);
   riderGroup.add(visor);
 
-  // ของตกแต่งหมวกตามสไตล์ที่เลือก
   const hStyle = character.helmet || 'sport';
   if (hStyle === 'cat') {
     [-0.18, 0.18].forEach(ex => {
@@ -356,7 +363,7 @@ function createScooterRiderModel(options = {}) {
   shieldBubble.visible = false;
   root.add(shieldBubble);
 
-  return { root, frontWheel, rearWheel, scarf, cargoAnchor, shieldBubble, gliderWings };
+  return { root, frontWheel, rearWheel, scarf, cargoAnchor, shieldBubble, gliderWings, turboFlame };
 }
 
 function rebuildCargoMeshes(cargoAnchor, count) {

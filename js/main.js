@@ -1,5 +1,5 @@
 // ==========================================
-// main.js - Interactive 360° Menu Showroom + 3s Hold-to-Glide Flying Mechanics + Race Engine
+// main.js - Interactive 360° Menu Showroom + 3s Hold-to-Glide + Race Engine (Bug-Free & Enhanced)
 // ==========================================
 
 let scene, renderer, cameraMenu, cameraP1, cameraP2, dirLight;
@@ -15,6 +15,13 @@ let projectiles = [];
 let airRings = [];
 let explosionParticles = [];
 let lastTime = performance.now();
+
+let raceCountdownTimer = 0;
+let lastCountdownInt = 0;
+let cameraShakeTimer = 0;
+let cameraShakeIntensity = 0;
+let pickupComboCount = 0;
+let pickupComboTimer = 0;
 
 const keys = {};
 const touchState = { left: false, right: false, gas: false, brake: false, joyX: 0, joyY: 0, jumpHeld: false };
@@ -39,6 +46,19 @@ function showToast(text) {
   el.classList.remove('hidden');
   clearTimeout(el._timer);
   el._timer = setTimeout(() => el.classList.add('hidden'), 2200);
+}
+
+function triggerCameraShake(intensity = 0.45, duration = 0.28) {
+  cameraShakeIntensity = Math.max(cameraShakeIntensity, intensity);
+  cameraShakeTimer = Math.max(cameraShakeTimer, duration);
+}
+
+function triggerHitFlash() {
+  const flash = document.getElementById('screen-flash-fx');
+  if (!flash) return;
+  flash.classList.remove('hidden');
+  clearTimeout(flash._timer);
+  flash._timer = setTimeout(() => flash.classList.add('hidden'), 220);
 }
 
 // ==========================================
@@ -99,7 +119,6 @@ function initThree() {
   dirLight.shadow.camera.bottom = -d;
   scene.add(dirLight);
 
-  // ระบบลากหมุนตัวละครและรถบนหน้าแรก (360° Drag Rotate on Main Menu Canvas)
   const startMenuDrag = (clientX) => {
     if (GameState.screenMode !== 'menu' || previewWorld) return;
     menuIsDragging = true;
@@ -185,6 +204,9 @@ let previewCamZ = -10;
 
 function showLiveStagePreview(stageIdx) {
   if (GameState.screenMode !== 'menu') return;
+  if (previewStageIndex === stageIdx && previewWorld) return;
+
+  previewStageIndex = stageIdx;
   if (menuShowroomGroup) {
     scene.remove(menuShowroomGroup);
     menuShowroomGroup = null;
@@ -192,24 +214,21 @@ function showLiveStagePreview(stageIdx) {
   if (previewWorld) {
     scene.remove(previewWorld.worldGroup);
     previewWorld = null;
-    previewStageIndex = -1;
   }
-  previewStageIndex = stageIdx;
+
   previewWorld = buildStageWorld(scene, stageIdx);
-  previewCamZ = -12;
+  previewCamZ = 0;
   applyGraphicsSettings();
 }
 
-function restoreMenuShowroom() {
+function exitLiveStagePreview() {
   if (previewWorld) {
     scene.remove(previewWorld.worldGroup);
     previewWorld = null;
-    previewStageIndex = -1;
   }
-  if (!menuShowroomGroup) {
-    buildMenuShowroom();
-    applyGraphicsSettings();
-  }
+  previewStageIndex = -1;
+  buildMenuShowroom();
+  applyGraphicsSettings();
 }
 
 function rebuildMenuScooter() {
@@ -222,1034 +241,1100 @@ function rebuildMenuScooter() {
     character: GameState.save.character,
     upgrades: GameState.save.upgrades
   });
-  const specs = GameState.getPlayerSpecs();
-  rebuildCargoMeshes(menuScooter.cargoAnchor, Math.min(5, specs.maxCargo));
   menuScooter.root.position.set(1.4, 0.22, 0);
   menuScooter.root.rotation.y = menuTurntableRotY;
+  const specs = GameState.getPlayerSpecs();
+  rebuildCargoMeshes(menuScooter.cargoAnchor, Math.min(5, specs.maxCargo));
   menuShowroomGroup.add(menuScooter.root);
 }
 
 // ==========================================
-// Racer Factory & Stage Launch
+// UI Drawer Navigation & Garage Wiring
 // ==========================================
-function createRacer(config) {
-  const model = createScooterRiderModel({
-    bodyColor: config.bodyColor,
-    scarfColor: config.scarfColor,
-    vehicleType: config.vehicleType || 'scooter',
-    character: config.character || GameState.save.character,
-    upgrades: config.upgrades
-  });
-  model.root.position.set(config.startX, 0, 5);
-  scene.add(model.root);
-
-  const targetHouse = HOUSE_TYPES[Math.floor(Math.random() * HOUSE_TYPES.length)];
-  const vehMeta = VEHICLE_CATALOG.find(v => v.id === (config.vehicleType || 'scooter')) || VEHICLE_CATALOG[0];
-  const racer = {
-    ...config,
-    vehicleType: vehMeta.id,
-    canFly: !!vehMeta.canFly,
-    maxHp: 1,
-    hp: 1,
-    skillName: config.skillName || vehMeta.skillName,
-    skillCooldown: config.skillCooldown || vehMeta.skillCooldown || 7.0,
-    skillTimer: 0,
-    shieldTimer: 0,
-    phaseTimer: 0,
-    magnetTimer: 0,
-    giantTimer: 0,
-    deadTimer: 0,
-    deathCount: 0,
-    // ระบบบินร่อน 3 วินาทีเมื่อกดกระโดดค้างครั้งที่ 2
-    glideEnergy: 3.0,
-    maxGlideEnergy: 3.0,
-    isGliding: false,
-    jumpHeld: false,
-    model,
-    x: config.startX,
-    y: 0,
-    z: 5,
-    vx: 0,
-    vy: 0,
-    speed: 0,
-    cargoCount: 2,
-    items: [],
-    jumpCount: 0,
-    grounded: true,
-    safeX: config.startX,
-    safeZ: 5,
-    turboTimer: 0,
-    stunTimer: 0,
-    targetHouse,
-    lockedTarget: null,
-    finished: false,
-    finishRank: 0,
-    earnedMoney: 0,
-    aiShootCooldown: 3 + Math.random() * 3.5,
-    aiSkillCooldown: 5 + Math.random() * 4
+function setupMenuUI() {
+  const navItems = document.querySelectorAll('.nav-item');
+  const panels = {
+    play: document.getElementById('panel-play'),
+    multiplayer: document.getElementById('panel-multiplayer'),
+    options: document.getElementById('panel-options')
   };
 
-  rebuildCargoMeshes(model.cargoAnchor, racer.cargoCount);
-  return racer;
-}
+  function openPanel(key) {
+    if (key === 'garage') {
+      exitLiveStagePreview();
+      GarageSystem.open();
+      return;
+    }
 
-function startStage(stageIdx) {
-  GameState.stageIndex = stageIdx;
-  GameState.screenMode = 'race';
+    const targetPanel = key === 'singleplayer' ? panels.play : panels[key];
+    const clickedBtn = document.querySelector(`.nav-item[data-panel="${key}"]`);
+    const isAlreadyOpen = targetPanel && !targetPanel.classList.contains('hidden') && clickedBtn?.classList.contains('active');
 
-  if (menuShowroomGroup) {
-    scene.remove(menuShowroomGroup);
-    menuShowroomGroup = null;
+    navItems.forEach(n => n.classList.remove('active'));
+    Object.values(panels).forEach(p => { if (p) p.classList.add('hidden'); });
+
+    if (isAlreadyOpen) {
+      exitLiveStagePreview();
+      return;
+    }
+
+    if (clickedBtn) clickedBtn.classList.add('active');
+
+    if (key === 'singleplayer') {
+      GameState.playMode = '1p';
+      panels.play.classList.remove('hidden');
+      showLiveStagePreview(GameState.stageIndex);
+    } else if (key === 'multiplayer') {
+      panels.multiplayer.classList.remove('hidden');
+      NetLobby.initDiscovery();
+      NetLobby.renderRoomList();
+      showLiveStagePreview(GameState.stageIndex);
+    } else if (key === 'options') {
+      exitLiveStagePreview();
+      panels.options.classList.remove('hidden');
+    }
   }
-  if (previewWorld) {
-    scene.remove(previewWorld.worldGroup);
-    previewWorld = null;
-    previewStageIndex = -1;
-  }
-  if (currentWorld) scene.remove(currentWorld.worldGroup);
-  racers.forEach(r => scene.remove(r.model.root));
-  projectiles.forEach(p => scene.remove(p.mesh));
-  airRings.forEach(a => scene.remove(a.mesh));
-  explosionParticles.forEach(ep => scene.remove(ep.mesh));
 
-  racers = [];
-  projectiles = [];
-  airRings = [];
-  explosionParticles = [];
-  document.getElementById('wasted-banner')?.classList.add('hidden');
-
-  currentWorld = buildStageWorld(scene, stageIdx);
-  applyGraphicsSettings();
-
-  const specs = GameState.getPlayerSpecs();
-  const diffCfg = DIFFICULTY_CONFIG[GameState.difficulty];
-
-  const p1 = createRacer({
-    id: 'p1',
-    name: 'RIDER 01',
-    isAI: false,
-    startX: -4,
-    bodyColor: GameState.save.color,
-    character: GameState.save.character,
-    upgrades: GameState.save.upgrades,
-    ...specs
+  navItems.forEach(btn => {
+    btn.addEventListener('click', () => {
+      SoundFX.pickup();
+      openPanel(btn.dataset.panel);
+    });
   });
-  racers.push(p1);
 
-  document.getElementById('hud-p2').classList.add('hidden');
-  document.getElementById('split-divider').style.display = 'none';
-  MobilePadManager.syncVisibility();
+  document.querySelectorAll('.panel-close-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      SoundFX.pickup();
+      navItems.forEach(n => n.classList.remove('active'));
+      Object.values(panels).forEach(p => { if (p) p.classList.add('hidden'); });
+      exitLiveStagePreview();
+    });
+  });
 
-  const botVehicles = ['scooter', 'dirtbike', 'superbike', 'aero_glider', 'jet_interceptor'];
-  const aiColors = ['#34c759', '#af52de', '#f97316'];
-  const botCount = diffCfg.botCount || 3;
-  for (let i = 0; i < botCount; i++) {
-    racers.push(createRacer({
-      id: `ai_${i}`,
-      name: `AI BOT #${i + 1}`,
-      isAI: true,
-      startX: -2.5 + i * 2.6,
-      bodyColor: aiColors[i % aiColors.length],
-      character: { helmet: 'sport', outfit: 'cyber_blue', scarfColor: '#ff3b30', visorColor: '#0f172a' },
-      vehicleType: botVehicles[(i + stageIdx) % botVehicles.length],
-      upgrades: { engine: 1, accel: 1, handling: 1, rack: 1 },
-      maxSpeedKmh: diffCfg.aiTopSpeedBase + i * 6,
-      accelRate: 24 * diffCfg.aiSpeedMult,
-      boostMult: 1.3,
-      turnSpeed: 2.2,
-      stackStability: 1.0,
-      maxCargo: 10
-    }));
+  // Dedicated Garage Page Wiring
+  document.getElementById('btn-garage-back')?.addEventListener('click', () => {
+    SoundFX.pickup();
+    GarageSystem.close();
+  });
+
+  const gTabs = {
+    vehicles: { btn: document.getElementById('garage-tab-vehicles'), view: document.getElementById('garage-view-vehicles') },
+    character: { btn: document.getElementById('garage-tab-character'), view: document.getElementById('garage-view-character') },
+    upgrades: { btn: document.getElementById('garage-tab-upgrades'), view: document.getElementById('garage-view-upgrades') }
+  };
+
+  Object.keys(gTabs).forEach(tabKey => {
+    gTabs[tabKey].btn?.addEventListener('click', () => {
+      SoundFX.pickup();
+      Object.values(gTabs).forEach(tObj => {
+        tObj.btn?.classList.remove('active');
+        tObj.view?.classList.add('hidden');
+      });
+      gTabs[tabKey].btn?.classList.add('active');
+      gTabs[tabKey].view?.classList.remove('hidden');
+    });
+  });
+
+  // Stage cards (Singleplayer)
+  document.querySelectorAll('#panel-play .track-card').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('#panel-play .track-card').forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+      GameState.stageIndex = parseInt(card.dataset.stage, 10);
+      SoundFX.pickup();
+      showLiveStagePreview(GameState.stageIndex);
+    });
+  });
+
+  // Stage cards (Multiplayer Create Room)
+  let mpSelectedStage = 0;
+  document.querySelectorAll('.mp-track-card').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('.mp-track-card').forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+      mpSelectedStage = parseInt(card.dataset.stage, 10);
+      SoundFX.pickup();
+      showLiveStagePreview(mpSelectedStage);
+    });
+  });
+
+  // Multiplayer Tabs & Room Actions
+  const tabBrowse = document.getElementById('mp-tab-browse');
+  const tabCreate = document.getElementById('mp-tab-create');
+  const viewBrowse = document.getElementById('mp-view-browse');
+  const viewCreate = document.getElementById('mp-view-create');
+
+  tabBrowse.addEventListener('click', () => {
+    tabBrowse.classList.add('active');
+    tabCreate.classList.remove('active');
+    viewBrowse.classList.remove('hidden');
+    viewCreate.classList.add('hidden');
+    NetLobby.renderRoomList();
+  });
+
+  tabCreate.addEventListener('click', () => {
+    tabCreate.classList.add('active');
+    tabBrowse.classList.remove('active');
+    viewCreate.classList.remove('hidden');
+    viewBrowse.classList.add('hidden');
+    showLiveStagePreview(mpSelectedStage);
+  });
+
+  document.getElementById('btn-mp-refresh').addEventListener('click', () => {
+    NetLobby.initDiscovery();
+    if (NetLobby.bc) NetLobby.bc.postMessage({ type: 'WHO_IS_THERE' });
+    NetLobby.renderRoomList();
+    showToast('🔄 รีเฟรชรายชื่อห้องแล้ว');
+  });
+
+  document.getElementById('btn-mp-direct-join').addEventListener('click', () => {
+    const code = document.getElementById('mp-join-code-input').value;
+    const pass = document.getElementById('mp-join-pass-input').value;
+    NetLobby.joinRoom(code, pass);
+  });
+
+  document.getElementById('btn-mp-create-confirm').addEventListener('click', () => {
+    const rName = document.getElementById('mp-create-name').value;
+    const rPass = document.getElementById('mp-create-pass').value;
+    const rDiff = document.getElementById('mp-create-diff').value || 'normal';
+    NetLobby.createRoom({ name: rName, password: rPass, stageIndex: mpSelectedStage, difficulty: rDiff });
+    SoundFX.deliver(true);
+  });
+
+  document.getElementById('btn-copy-room-id').addEventListener('click', () => {
+    const code = document.getElementById('lobby-room-id').textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(code);
+    showToast(`📋 คัดลอกรหัสห้อง ${code} แล้ว! ส่งให้เพื่อนได้เลย`);
+  });
+
+  document.getElementById('btn-lobby-leave').addEventListener('click', () => {
+    NetLobby.leaveRoom();
+  });
+
+  document.getElementById('btn-lobby-start').addEventListener('click', () => {
+    NetLobby.hostStartRace();
+  });
+
+  // Difficulty buttons
+  document.querySelectorAll('.diff-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      GameState.difficulty = btn.dataset.diff;
+      SoundFX.pickup();
+    });
+  });
+
+  // Color swatches
+  document.querySelectorAll('#garage-view-upgrades .swatch').forEach(sw => {
+    if (sw.dataset.color === GameState.save.color) sw.classList.add('active');
+    sw.addEventListener('click', () => {
+      document.querySelectorAll('#garage-view-upgrades .swatch').forEach(s => s.classList.remove('active'));
+      sw.classList.add('active');
+      GameState.save.color = sw.dataset.color;
+      writeSaveData();
+      GarageSystem.rebuildPreviewModel();
+      rebuildMenuScooter();
+      SoundFX.pickup();
+    });
+  });
+
+  // Options bindings
+  const s = GameState.save.settings;
+  const optLang = document.getElementById('opt-language');
+  const optTouch = document.getElementById('opt-touch-mode');
+  const optQual = document.getElementById('opt-quality');
+  const optShad = document.getElementById('opt-shadows');
+  const optFog = document.getElementById('opt-fog');
+  const optFov = document.getElementById('opt-fov');
+  const optSound = document.getElementById('opt-sound');
+
+  if (optLang) optLang.value = s.language || 'th';
+  if (optTouch) optTouch.value = s.touchMode || 'auto';
+  optQual.value = s.quality;
+  optShad.checked = s.shadows;
+  optFog.checked = s.fog;
+  optFov.checked = s.dynamicFov;
+  optSound.checked = s.sound;
+
+  if (optLang) {
+    optLang.addEventListener('change', () => {
+      s.language = optLang.value;
+      writeSaveData();
+      applyLanguageUI();
+      SoundFX.pickup();
+    });
   }
 
-  const isTh = getLang() !== 'en';
-  document.getElementById('hud-stage-title').textContent = isTh ? currentWorld.config.name : currentWorld.config.nameEn;
-  document.getElementById('hud-diff-badge').textContent = `${isTh ? diffCfg.labelTh : diffCfg.labelEn} • VS AI`;
-  document.getElementById('main-menu-shell').classList.add('hidden');
-  document.getElementById('garage-page').classList.add('hidden');
-  document.getElementById('result-overlay').classList.add('hidden');
-  document.getElementById('hud-layer').classList.remove('hidden');
+  if (optTouch) {
+    optTouch.addEventListener('change', () => {
+      s.touchMode = optTouch.value;
+      writeSaveData();
+      MobilePadManager.syncVisibility();
+      SoundFX.pickup();
+    });
+  }
 
-  lastTime = performance.now();
+  [optQual, optShad, optFog, optFov, optSound].forEach(el => {
+    el.addEventListener('change', () => {
+      s.quality = optQual.value;
+      s.shadows = optShad.checked;
+      s.fog = optFog.checked;
+      s.dynamicFov = optFov.checked;
+      s.sound = optSound.checked;
+      writeSaveData();
+      applyGraphicsSettings();
+      SoundFX.pickup();
+    });
+  });
+
+  document.getElementById('btn-launch-race').addEventListener('click', () => {
+    MobilePadManager.enterFullscreenAndLandscape();
+    startRace(GameState.stageIndex);
+  });
+
+  document.getElementById('btn-pause-hud').addEventListener('click', returnToMainMenu);
+  document.getElementById('btn-result-menu').addEventListener('click', returnToMainMenu);
+  document.getElementById('btn-next-stage').addEventListener('click', () => {
+    const nextIdx = (GameState.stageIndex + 1) % STAGE_CONFIGS.length;
+    startRace(nextIdx);
+  });
+
+  updateMoneyDisplays();
+  applyLanguageUI();
 }
 
 function returnToMainMenu() {
   GameState.screenMode = 'menu';
-  if (currentWorld) {
-    scene.remove(currentWorld.worldGroup);
-    currentWorld = null;
-  }
-  racers.forEach(r => scene.remove(r.model.root));
-  projectiles.forEach(p => scene.remove(p.mesh));
-  airRings.forEach(a => scene.remove(a.mesh));
-  explosionParticles.forEach(ep => scene.remove(ep.mesh));
-  racers = [];
-  document.getElementById('wasted-banner')?.classList.add('hidden');
-
+  clearRaceObjects();
   document.getElementById('hud-layer').classList.add('hidden');
-  MobilePadManager.syncVisibility();
   document.getElementById('result-overlay').classList.add('hidden');
   document.getElementById('garage-page').classList.add('hidden');
+  document.getElementById('speed-lines-fx')?.classList.add('hidden');
+  document.getElementById('countdown-banner')?.classList.add('hidden');
   document.getElementById('split-divider').style.display = 'none';
   document.getElementById('lock-reticle-p1').style.display = 'none';
   document.getElementById('lock-reticle-p2').style.display = 'none';
   document.getElementById('main-menu-shell').classList.remove('hidden');
+
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-  document.getElementById('panel-play').classList.add('hidden');
-  document.getElementById('panel-options').classList.add('hidden');
-  document.getElementById('panel-multiplayer').classList.add('hidden');
+  document.querySelectorAll('.glass-panel').forEach(p => p.classList.add('hidden'));
 
-  buildMenuShowroom();
-  applyGraphicsSettings();
-}
-
-// ==========================================
-// Online Multiplayer Race Launcher & State Sync
-// ==========================================
-function launchOnlineMultiplayerRace(roomMeta, localPlayerId) {
-  SoundFX.init();
-  GameState.playMode = 'online';
-  GameState.difficulty = roomMeta.difficulty || 'normal';
-  GameState.stageIndex = roomMeta.stageIndex || 0;
-  GameState.screenMode = 'race';
-
-  if (menuShowroomGroup) {
-    scene.remove(menuShowroomGroup);
-    menuShowroomGroup = null;
-  }
-  if (previewWorld) {
-    scene.remove(previewWorld.worldGroup);
-    previewWorld = null;
-    previewStageIndex = -1;
-  }
-  if (currentWorld) scene.remove(currentWorld.worldGroup);
-  racers.forEach(r => scene.remove(r.model.root));
-  projectiles.forEach(p => scene.remove(p.mesh));
-  airRings.forEach(a => scene.remove(a.mesh));
-  explosionParticles.forEach(ep => scene.remove(ep.mesh));
-
-  racers = [];
-  projectiles = [];
-  airRings = [];
-  explosionParticles = [];
-  document.getElementById('wasted-banner')?.classList.add('hidden');
-
-  currentWorld = buildStageWorld(scene, GameState.stageIndex);
-  applyGraphicsSettings();
-
-  const specs = GameState.getPlayerSpecs();
-  const diffCfg = DIFFICULTY_CONFIG[GameState.difficulty];
-
-  const meMeta = roomMeta.players.find(p => p.id === localPlayerId) || roomMeta.players[0];
-  const myIndex = roomMeta.players.indexOf(meMeta);
-
-  const localRacer = createRacer({
-    id: meMeta.id,
-    name: meMeta.name,
-    isAI: false,
-    isRemote: false,
-    startX: -4.5 + myIndex * 3,
-    bodyColor: GameState.save.color,
-    character: GameState.save.character,
-    upgrades: GameState.save.upgrades,
-    ...specs
-  });
-  racers.push(localRacer);
-
-  roomMeta.players.forEach((p, idx) => {
-    if (p.id === meMeta.id) return;
-    const remoteRacer = createRacer({
-      id: p.id,
-      name: p.name,
-      isAI: false,
-      isRemote: true,
-      startX: -4.5 + idx * 3,
-      bodyColor: p.color || '#007aff',
-      vehicleType: p.vehicleType || 'scooter',
-      upgrades: p.upgrades || { engine: 1, accel: 1, handling: 1, rack: 1 },
-      ...specs
-    });
-    racers.push(remoteRacer);
-  });
-
-  const botVehicles = ['scooter', 'dirtbike', 'superbike', 'aero_glider'];
-  const aiColors = ['#34c759', '#af52de', '#f97316'];
-  const botCount = diffCfg.botCount || 2;
-  for (let i = 0; i < botCount; i++) {
-    racers.push(createRacer({
-      id: `ai_${i}`,
-      name: `AI BOT #${i + 1}`,
-      isAI: true,
-      isRemote: false,
-      startX: 4.2 + i * 2.2,
-      bodyColor: aiColors[i % aiColors.length],
-      vehicleType: botVehicles[i % botVehicles.length],
-      upgrades: { engine: 1, accel: 1, handling: 1, rack: 1 },
-      maxSpeedKmh: diffCfg.aiTopSpeedBase + i * 6,
-      accelRate: 24 * diffCfg.aiSpeedMult,
-      boostMult: 1.3,
-      turnSpeed: 2.2,
-      stackStability: 1.0,
-      maxCargo: 10
-    }));
-  }
-
-  document.getElementById('hud-p2').classList.add('hidden');
-  document.getElementById('split-divider').style.display = 'none';
-  document.getElementById('hud-stage-title').textContent = `${currentWorld.config.name} • ROOM ${roomMeta.code}`;
-  document.getElementById('hud-diff-badge').textContent = `${diffCfg.labelTh} • VS AI`;
-  document.getElementById('main-menu-shell').classList.add('hidden');
-  document.getElementById('result-overlay').classList.add('hidden');
-  document.getElementById('hud-layer').classList.remove('hidden');
-
+  exitLiveStagePreview();
   MobilePadManager.syncVisibility();
-  lastTime = performance.now();
+  updateMoneyDisplays();
 }
 
-function applyRemoteRacerState(playerId, st) {
-  if (GameState.screenMode !== 'race' || !st) return;
-  const r = racers.find(item => item.id === playerId);
-  if (!r) return;
-  r.x = st.x;
-  r.y = st.y;
-  r.z = st.z;
-  r.speed = st.speed;
-  r.finished = st.finished;
-  r.finishRank = st.finishRank;
-  r.earnedMoney = st.earnedMoney;
-  if (r.cargoCount !== st.cargoCount) {
-    r.cargoCount = st.cargoCount;
-    rebuildCargoMeshes(r.model.cargoAnchor, r.cargoCount);
-  }
-  r.model.root.position.set(r.x, r.y, r.z);
-  r.model.root.rotation.z = st.rotZ || 0;
-  r.model.root.rotation.x = st.rotX || 0;
-  if (st.finished) checkStageComplete();
-}
+// ==========================================
+// Racer Class (Double Jump + Hold 2nd Jump to Glide 3s + Bike Skills)
+// ==========================================
+class Racer {
+  constructor(opts) {
+    this.id = opts.id;
+    this.name = opts.name;
+    this.isPlayer = opts.isPlayer;
+    this.playerIndex = opts.playerIndex || 0;
+    this.isRemote = !!opts.isRemote;
+    this.remotePeerId = opts.remotePeerId || null;
+    this.specs = opts.specs;
 
-function spawnExplosionEffect(x, y, z, colorHex = 0xf97316, count = 26) {
-  for (let i = 0; i < count; i++) {
-    const size = 0.25 + Math.random() * 0.45;
-    const mat = new THREE.MeshBasicMaterial({
-      color: i % 3 === 0 ? 0xfacc15 : (i % 3 === 1 ? colorHex : 0xef4444)
+    this.x = opts.startX;
+    this.y = 0;
+    this.z = 8;
+    this.vx = 0;
+    this.vy = 0;
+    this.speed = 0;
+    this.grounded = true;
+    this.jumpCount = 0;
+    this.maxJumps = 2;
+
+    this.canFly = !!opts.specs.canFly;
+    this.maxGlideTime = 3.0;
+    this.glideFuel = this.canFly ? 3.0 : 0;
+    this.isGliding = false;
+    this.isHoldingJump = false;
+
+    this.hp = 1;
+    this.maxHp = 1;
+    this.deadTimer = 0;
+    this.invulnTimer = 0;
+
+    this.cargo = 2;
+    this.stackTiltX = 0;
+    this.stackTiltZ = 0;
+    this.targetHouse = HOUSE_TYPES[Math.floor(Math.random() * HOUSE_TYPES.length)];
+
+    this.items = [];
+    this.lockedTarget = null;
+    this.boostTimer = 0;
+    this.stunTimer = 0;
+    this.finished = false;
+    this.finishOrder = 99;
+    this.deliveredCorrectly = false;
+    this.rewardEarned = 0;
+
+    this.skillCooldown = opts.specs.skillCooldown || 7.0;
+    this.skillTimer = 0;
+    this.skillActiveTimer = 0;
+    this.activeSkillMode = null;
+    this.giantScale = 1.0;
+
+    this.aiTargetLane = opts.startX;
+    this.aiDecisionTimer = 0;
+
+    this.model = createScooterRiderModel({
+      bodyColor: opts.color,
+      vehicleType: opts.specs.vehicleType || 'scooter',
+      character: opts.character,
+      upgrades: opts.upgrades
     });
-    const part = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), mat);
-    part.position.set(x, y + 0.8, z);
-    scene.add(part);
-
-    const angle = Math.random() * Math.PI * 2;
-    const spd = 6 + Math.random() * 16;
-    explosionParticles.push({
-      mesh: part,
-      vx: Math.cos(angle) * spd,
-      vy: 7 + Math.random() * 14,
-      vz: Math.sin(angle) * spd,
-      life: 0.9 + Math.random() * 0.45
-    });
+    this.model.root.position.set(this.x, this.y, this.z);
+    scene.add(this.model.root);
+    rebuildCargoMeshes(this.model.cargoAnchor, this.cargo);
   }
-}
 
-function triggerVehicleSkill(racer) {
-  if (GameState.screenMode !== 'race' || racer.finished || racer.deadTimer > 0) return;
-  if (racer.skillTimer > 0) return;
-
-  racer.skillTimer = racer.skillCooldown;
-  if (!racer.isAI) SoundFX.skill();
-
-  const type = racer.vehicleType || 'scooter';
-
-  if (type === 'dirtbike') {
-    racer.vy = 16.5;
-    racer.grounded = false;
-    racer.jumpCount = 1;
-    racer.magnetTimer = 4.5;
-    racer.shieldTimer = 2.0;
-    if (!racer.isAI) showToast(`🏍️ ${racer.name} ใช้สกิล SKY MAGNET JUMP! ดูดพัสดุรอบตัว!`);
-  } else if (type === 'superbike' || type === 'starship_omega') {
-    racer.z -= 16;
-    racer.turboTimer = 2.8;
-    racer.phaseTimer = 2.8;
-    if (type === 'starship_omega') {
-      racer.magnetTimer = 4.0;
-      racer.glideEnergy = racer.maxGlideEnergy;
+  releaseJumpHold() {
+    this.isHoldingJump = false;
+    if (this.isGliding) {
+      this.isGliding = false;
     }
-    if (!racer.isAI) showToast(`⚡ ${racer.name} ใช้สกิลวาร์ปทะลุมิติ!`);
-  } else if (type === 'hovertrike') {
-    racer.shieldTimer = 3.5;
-    racer.turboTimer = 2.0;
-    racer.glideEnergy = racer.maxGlideEnergy;
-    const wave = new THREE.Mesh(
-      new THREE.RingGeometry(0.8, 2.2, 32),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.95 })
-    );
-    wave.rotation.x = -Math.PI / 2;
-    wave.position.set(racer.x, racer.y + 0.3, racer.z);
-    scene.add(wave);
-    airRings.push({ mesh: wave, life: 0.65 });
-
-    racers.forEach(other => {
-      if (other.id === racer.id || other.finished || other.deadTimer > 0) return;
-      const dist = Math.hypot(other.x - racer.x, other.z - racer.z);
-      if (dist < 18) {
-        const pushDir = other.x >= racer.x ? 1 : -1;
-        other.vx = pushDir * 24;
-        other.vy = 7.5;
-        other.stunTimer = 1.1;
-      }
-    });
-    if (!racer.isAI) showToast(`🛸 ${racer.name} ปล่อยคลื่น AEGIS SHOCKWAVE!`);
-  } else if (type === 'monster') {
-    racer.giantTimer = 4.0;
-    racer.shieldTimer = 4.0;
-    racer.turboTimer = 3.0;
-    if (!racer.isAI) showToast(`🚛 ${racer.name} เปิดโหมด JUGGERNAUT RAGE! บดขยี้ทุกสิ่ง!`);
-  } else if (type === 'aero_glider' || type === 'jet_interceptor' || type === 'mecha_dragon') {
-    racer.vy = 14.0;
-    racer.grounded = false;
-    racer.jumpCount = 2;
-    racer.glideEnergy = racer.maxGlideEnergy;
-    racer.isGliding = true;
-    racer.turboTimer = 2.6;
-    racer.shieldTimer = 2.2;
-    if (!racer.isAI) showToast(`🪂 ${racer.name} กางปีกพุ่งทะยานขึ้นฟ้า 3 วินาที!`);
-  } else {
-    racer.turboTimer = 2.6;
-    racer.shieldTimer = 2.5;
-    if (!racer.isAI) showToast(`🛵 ${racer.name} ใช้สกิล DELIVERY RUSH!`);
   }
-}
 
-function damageOrKillRacer(racer, reasonText, knockDir = 1, isInstantLethal = false) {
-  if (racer.deadTimer > 0 || racer.finished) return;
-  if (!isInstantLethal && (racer.shieldTimer > 0 || racer.phaseTimer > 0)) return;
+  jump(holdPressed = false) {
+    if (this.stunTimer > 0 || this.finished || this.deadTimer > 0) return;
 
-  racer.hp = 0;
-  racer.deadTimer = 2.5;
-  racer.deathCount++;
-  racer.isGliding = false;
-  racer.speed = 0;
-  racer.vx = knockDir * 12;
-  racer.vy = 11;
-  racer.cargoCount = 1;
-  rebuildCargoMeshes(racer.model.cargoAnchor, racer.cargoCount);
-  spawnExplosionEffect(racer.x, racer.y, racer.z, 0xf97316, 32);
+    if (holdPressed) {
+      this.isHoldingJump = true;
+    }
 
-  if (!racer.isAI) {
-    SoundFX.explosion();
-    const banner = document.getElementById('wasted-banner');
-    const sub = document.getElementById('wasted-sub');
-    if (banner && sub) {
-      sub.textContent = `${reasonText} • พัสดุร่วงหมด! กำลังกู้ซากรถใน 2.5 วิ...`;
+    if (this.grounded) {
+      this.vy = 13.0;
+      this.grounded = false;
+      this.jumpCount = 1;
+      if (this.isPlayer) SoundFX.jump(false);
+    } else if (this.jumpCount < this.maxJumps) {
+      this.vy = 13.5;
+      this.jumpCount = 2;
+      spawnAirRing(this.x, this.y + 0.2, this.z);
+      if (this.isPlayer) {
+        SoundFX.jump(true);
+        if (this.canFly && this.glideFuel > 0.1) {
+          showToast(getLang() !== 'en' ? '🪂 กดค้างเพื่อกางปีกร่อนบิน 3 วิ!' : '🪂 HOLD JUMP TO GLIDE (3s)!');
+        }
+      }
+    }
+  }
+
+  activateSkill() {
+    if (this.finished || this.deadTimer > 0 || this.stunTimer > 0 || this.skillTimer > 0) return;
+
+    const vType = this.specs.vehicleType || 'scooter';
+    this.skillTimer = this.skillCooldown;
+
+    if (this.isPlayer) {
+      SoundFX.skill();
+      triggerCameraShake(0.35, 0.22);
+      showToast(`⚡ ${this.specs.skillName}!`);
+    }
+
+    if (vType === 'dirtbike') {
+      this.vy = 16.5;
+      this.grounded = false;
+      this.jumpCount = 2;
+      this.skillActiveTimer = 2.6;
+      this.activeSkillMode = 'magnet';
+      spawnAirRing(this.x, this.y + 0.3, this.z);
+    } else if (vType === 'superbike' || vType === 'starship_omega') {
+      this.skillActiveTimer = 2.4;
+      this.activeSkillMode = 'warp';
+      this.boostTimer = Math.max(this.boostTimer, 2.4);
+      if (vType === 'starship_omega') {
+        this.glideFuel = this.maxGlideTime;
+      }
+    } else if (vType === 'hovertrike') {
+      this.skillActiveTimer = 3.0;
+      this.activeSkillMode = 'aegis';
+      this.glideFuel = this.maxGlideTime;
+      spawnAirRing(this.x, this.y + 0.5, this.z);
+      racers.forEach(other => {
+        if (other !== this && !other.finished && other.deadTimer <= 0) {
+          if (Math.hypot(other.x - this.x, other.z - this.z) < 15) {
+            other.stunTimer = 1.2;
+            other.speed *= 0.45;
+          }
+        }
+      });
+    } else if (vType === 'monster') {
+      this.skillActiveTimer = 3.5;
+      this.activeSkillMode = 'giant';
+      this.boostTimer = Math.max(this.boostTimer, 3.0);
+    } else if (vType === 'aero_glider' || vType === 'jet_interceptor' || vType === 'mecha_dragon') {
+      this.skillActiveTimer = 3.0;
+      this.activeSkillMode = 'rush';
+      this.boostTimer = Math.max(this.boostTimer, 2.8);
+      this.glideFuel = this.maxGlideTime;
+      this.vy = Math.max(this.vy, 11.0);
+      this.grounded = false;
+      this.jumpCount = 2;
+      this.isHoldingJump = true;
+    } else {
+      this.skillActiveTimer = 2.5;
+      this.activeSkillMode = 'rush';
+      this.boostTimer = Math.max(this.boostTimer, 2.5);
+    }
+  }
+
+  addCargo(amount = 1) {
+    const prev = this.cargo;
+    this.cargo = Math.min(this.specs.maxCargo, this.cargo + amount);
+    if (this.cargo !== prev) {
+      rebuildCargoMeshes(this.model.cargoAnchor, this.cargo);
+    }
+  }
+
+  dropCargo(amount = 1) {
+    if (this.cargo <= 0) return;
+    this.cargo = Math.max(0, this.cargo - amount);
+    rebuildCargoMeshes(this.model.cargoAnchor, this.cargo);
+  }
+
+  addItem(item) {
+    if (this.items.length < 3) {
+      this.items.push(item);
+      if (this.isPlayer) SoundFX.pickup();
+    }
+  }
+
+  useItem() {
+    if (this.items.length === 0 || this.finished || this.deadTimer > 0) return;
+    const item = this.items.shift();
+
+    if (item.id === 'turbo') {
+      this.boostTimer = 2.4;
+      if (this.isPlayer) {
+        SoundFX.boost();
+        triggerCameraShake(0.35, 0.2);
+        showToast(getLang() !== 'en' ? '🚀 ไนตรัสเทอร์โบทำงาน!' : '🚀 NITRO TURBO ACTIVATED!');
+      }
+      return;
+    }
+
+    const target = this.lockedTarget || findBestTargetFor(this);
+    if (this.isPlayer) SoundFX.shoot();
+    spawnProjectile(this, target, item.id);
+    if (this.isPlayer) {
+      showToast(target
+        ? (getLang() !== 'en' ? `🎯 ยิง ${t(item.nameKey)} ใส่ ${target.name}!` : `🎯 Fired ${t(item.nameKey)} at ${target.name}!`)
+        : (getLang() !== 'en' ? `🔥 ยิง ${t(item.nameKey)} ไปข้างหน้า!` : `🔥 Fired ${t(item.nameKey)} ahead!`));
+    }
+  }
+
+  takeDamage(reason = '💥 ชนสิ่งกีดขวาง!') {
+    if (this.invulnTimer > 0 || this.deadTimer > 0 || this.finished) return;
+
+    if (this.activeSkillMode === 'warp' || this.activeSkillMode === 'aegis' || this.activeSkillMode === 'rush') {
+      if (this.isPlayer) showToast('🛡️ เกราะสกิลป้องกันการชนไว้ได้!');
+      this.invulnTimer = 0.5;
+      return;
+    }
+
+    this.hp = 0;
+    this.deadTimer = 2.0;
+    this.isGliding = false;
+    this.isHoldingJump = false;
+    this.speed = 0;
+    this.vx = 0;
+    this.dropCargo(2);
+    spawnExplosion(this.x, this.y + 1.0, this.z);
+
+    if (this.isPlayer) {
+      SoundFX.explosion();
+      triggerCameraShake(0.85, 0.45);
+      triggerHitFlash();
+      const banner = document.getElementById('wasted-banner');
+      document.getElementById('wasted-sub').textContent = `${reason} กำลังกู้ซากรถใน 2 วินาที...`;
       banner.classList.remove('hidden');
     }
   }
-}
 
-// ==========================================
-// Double Jump + Hold 2nd Jump to Fly/Glide for 3 Seconds!
-// ==========================================
-function triggerJump(racer) {
-  if (GameState.screenMode !== 'race' || racer.finished || racer.stunTimer > 0) return;
+  respawnAtSafeTrack() {
+    this.hp = 1;
+    this.deadTimer = 0;
+    this.invulnTimer = 2.4;
+    this.isGliding = false;
+    this.isHoldingJump = false;
+    if (this.canFly) this.glideFuel = this.maxGlideTime;
+    this.vy = 0;
+    this.vx = 0;
+    this.speed = 14;
+    this.stunTimer = 0;
 
-  if (racer.grounded) {
-    racer.vy = 11.4;
-    racer.grounded = false;
-    racer.jumpCount = 1;
-    if (!racer.isAI) SoundFX.jump(false);
-  } else if (racer.jumpCount < 2) {
-    racer.vy = 10.8;
-    racer.jumpCount = 2;
-    if (!racer.isAI) SoundFX.jump(true);
-
-    // ถ้าเป็นรถบินได้ และกดกระโดดครั้งที่ 2 ค้างไว้ จะเริ่มบินร่อนได้ทันที 3 วินาที!
-    if (racer.canFly && racer.glideEnergy > 0.1 && racer.jumpHeld) {
-      racer.isGliding = true;
-      if (!racer.isAI) showToast(`🪂 ${racer.name} กางปีกร่อนเวหา! (สูงสุด 3 วิ)`);
-    }
-
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.4, 1.35, 24),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(racer.x, racer.y + 0.1, racer.z);
-    scene.add(ring);
-    airRings.push({ mesh: ring, life: 0.45 });
-  }
-}
-
-function findNearestTarget(shooter) {
-  let best = null;
-  let bestScore = Infinity;
-
-  racers.forEach(other => {
-    if (other.id === shooter.id || other.finished) return;
-    const dz = shooter.z - other.z;
-    const dist = Math.hypot(other.x - shooter.x, dz);
-    if (dist < 78 && dz > -15) {
-      const score = dist - (dz > 0 ? 15 : 0);
-      if (score < bestScore) {
-        bestScore = score;
-        best = other;
+    let bestPlat = currentWorld.platforms[0];
+    for (const p of currentWorld.platforms) {
+      if (this.z <= p.zStart + 2 && this.z >= p.zEnd - 2) {
+        bestPlat = p;
+        break;
       }
     }
-  });
-  return best;
-}
+    this.x = bestPlat.x;
+    this.y = bestPlat.yStart + 1.8;
+    if (this.z < bestPlat.zEnd + 4) this.z = bestPlat.zStart - 3;
 
-function useRacerItem(racer) {
-  if (GameState.screenMode !== 'race' || racer.finished || racer.items.length === 0) return;
-  const item = racer.items.shift();
-
-  if (item.id === 'turbo') {
-    racer.turboTimer = 2.5;
-    if (!racer.isAI) {
-      SoundFX.boost();
-      showToast(`${racer.name} เปิดไนตรัสเทอร์โบ! 🚀`);
-    }
-    return;
-  }
-
-  const target = racer.lockedTarget || findNearestTarget(racer);
-  if (!racer.isAI) SoundFX.shoot();
-
-  const projColor = item.id === 'shock_bolt' ? 0x38bdf8 : 0xff2d55;
-  const mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.55, 12, 12),
-    new THREE.MeshBasicMaterial({ color: projColor })
-  );
-  mesh.position.set(racer.x, racer.y + 1.3, racer.z - 1.4);
-  scene.add(mesh);
-
-  projectiles.push({
-    mesh,
-    ownerId: racer.id,
-    target,
-    speed: 60,
-    life: 3.5
-  });
-
-  if (!racer.isAI && target) {
-    showToast(getLang()==='en' ? `${racer.name} fired ${t(item.nameKey)} at ${target.name}! 🎯` : `${racer.name} ยิง ${t(item.nameKey)} ใส่ ${target.name}! 🎯`);
-  }
-}
-
-// ==========================================
-// Physics Update
-// ==========================================
-function updateRacer(racer, dt) {
-  if (racer.isRemote) return;
-  if (racer.finished) {
-    racer.speed *= 0.92;
-    racer.z -= racer.speed * dt;
-    racer.model.root.position.set(racer.x, r.y, r.z);
-    return;
-  }
-
-  if (racer.skillTimer > 0) racer.skillTimer = Math.max(0, racer.skillTimer - dt);
-  if (racer.shieldTimer > 0) racer.shieldTimer = Math.max(0, racer.shieldTimer - dt);
-  if (racer.phaseTimer > 0) racer.phaseTimer = Math.max(0, racer.phaseTimer - dt);
-  if (racer.magnetTimer > 0) racer.magnetTimer = Math.max(0, racer.magnetTimer - dt);
-  if (racer.giantTimer > 0) racer.giantTimer = Math.max(0, racer.giantTimer - dt);
-
-  // อัปเดตสถานะกดค้างปุ่มกระโดดสำหรับ P1
-  if (!racer.isAI && racer.id === 'p1') {
-    racer.jumpHeld = !!(keys['Space'] || touchState.jumpHeld);
-  }
-
-  // เอฟเฟกต์ปีกร่อน 3D กางออกเมื่อกำลังบิน/ร่อน!
-  if (racer.model.gliderWings) {
-    const targetWingScaleX = racer.isGliding ? 1.15 : 0.25;
-    const targetWingScaleZ = racer.isGliding ? 1.1 : 0.4;
-    racer.model.gliderWings.scale.x += (targetWingScaleX - racer.model.gliderWings.scale.x) * 0.22;
-    racer.model.gliderWings.scale.z += (targetWingScaleZ - racer.model.gliderWings.scale.z) * 0.22;
-  }
-
-  if (racer.model.shieldBubble) {
-    racer.model.shieldBubble.visible = racer.shieldTimer > 0 || racer.phaseTimer > 0;
-    if (racer.model.shieldBubble.visible) {
-      racer.model.shieldBubble.rotation.y += dt * 3.5;
-      racer.model.shieldBubble.material.color.setHex(racer.phaseTimer > 0 ? 0xfacc15 : 0x38bdf8);
+    if (this.isPlayer) {
+      document.getElementById('wasted-banner').classList.add('hidden');
+      showToast('🔧 กู้ซากรถเรียบร้อย! ซิ่งต่อเลย!');
     }
   }
-  const targetScale = racer.giantTimer > 0 ? 1.48 : 1.0;
-  const curScale = racer.model.root.scale.x;
-  const nextScale = curScale + (targetScale - curScale) * 0.2;
-  racer.model.root.scale.set(nextScale, nextScale, nextScale);
 
-  if (racer.deadTimer > 0) {
-    racer.deadTimer -= dt;
-    racer.vy -= 24 * dt;
-    racer.x += racer.vx * dt;
-    racer.y += racer.vy * dt;
-    racer.model.root.position.set(racer.x, racer.y, racer.z);
-    racer.model.root.rotation.z += dt * 9.0;
-    racer.model.root.rotation.x += dt * 6.5;
+  update(dt) {
+    if (this.deadTimer > 0) {
+      this.deadTimer -= dt;
+      this.model.root.visible = Math.floor(this.deadTimer * 12) % 2 === 0;
+      if (this.deadTimer <= 0) {
+        this.model.root.visible = true;
+        this.respawnAtSafeTrack();
+      }
+      return;
+    }
 
-    if (racer.deadTimer <= 0) {
-      racer.deadTimer = 0;
-      racer.hp = racer.maxHp;
-      racer.x = racer.safeX;
-      racer.y = racer.safeY || 1.8;
-      racer.z = racer.safeZ;
-      racer.vx = 0;
-      racer.vy = 0;
-      racer.glideEnergy = racer.maxGlideEnergy;
-      racer.isGliding = false;
-      racer.shieldTimer = 2.2;
-      racer.model.root.rotation.set(0, 0, 0);
-      if (!racer.isAI) {
-        document.getElementById('wasted-banner')?.classList.add('hidden');
-        showToast(`✨ ${racer.name} เกิดใหม่แล้ว! เกราะป้องกันชั่วคราว 2.2 วิ`);
+    if (this.invulnTimer > 0) {
+      this.invulnTimer -= dt;
+      this.model.root.visible = Math.floor(this.invulnTimer * 16) % 2 === 0;
+      if (this.invulnTimer <= 0) this.model.root.visible = true;
+    }
+
+    if (this.skillTimer > 0) this.skillTimer = Math.max(0, this.skillTimer - dt);
+    if (this.skillActiveTimer > 0) {
+      this.skillActiveTimer -= dt;
+      if (this.skillActiveTimer <= 0) this.activeSkillMode = null;
+    }
+
+    const targetGiant = this.activeSkillMode === 'giant' ? 1.55 : 1.0;
+    this.giantScale += (targetGiant - this.giantScale) * Math.min(1, dt * 8);
+    this.model.root.scale.setScalar(this.giantScale);
+    this.model.shieldBubble.visible =
+      this.activeSkillMode === 'aegis' || this.activeSkillMode === 'rush' || this.activeSkillMode === 'warp';
+    if (this.model.shieldBubble.visible) {
+      this.model.shieldBubble.rotation.y += dt * 3.5;
+    }
+
+    if (this.activeSkillMode === 'magnet') {
+      currentWorld.cargoPickups.forEach(cp => {
+        if (cp.active && Math.hypot(cp.mesh.position.x - this.x, cp.mesh.position.z - this.z) < 16) {
+          cp.mesh.position.x += (this.x - cp.mesh.position.x) * dt * 7;
+          cp.mesh.position.z += (this.z - cp.mesh.position.z) * dt * 7;
+        }
+      });
+    }
+
+    if (this.isRemote) {
+      this.model.root.position.set(this.x, this.y, this.z);
+      if (this.model.frontWheel) this.model.frontWheel.rotation.x -= this.speed * dt * 0.4;
+      if (this.model.rearWheel) this.model.rearWheel.rotation.x -= this.speed * dt * 0.4;
+      return;
+    }
+
+    if (this.boostTimer > 0) this.boostTimer -= dt;
+    if (this.stunTimer > 0) this.stunTimer -= dt;
+
+    // เปลวไฟเทอร์โบท้ายรถ
+    if (this.model.turboFlame) {
+      const showFlame = this.boostTimer > 0 || this.activeSkillMode === 'rush' || this.activeSkillMode === 'warp';
+      this.model.turboFlame.visible = showFlame;
+      if (showFlame) {
+        this.model.turboFlame.scale.set(1, 0.8 + Math.random() * 0.65, 1);
       }
     }
-    return;
-  }
 
-  if (racer.stunTimer > 0) racer.stunTimer -= dt;
-  if (racer.turboTimer > 0) racer.turboTimer -= dt;
+    let throttle = 0;
+    let steer = 0;
 
-  let throttle = 0;
-  let steer = 0;
+    if (this.finished) {
+      throttle = 0;
+      this.speed *= 0.94;
+    } else if (this.isPlayer) {
+      if (this.playerIndex === 0) {
+        const joyThrottle = touchState.joyY < -0.15 ? Math.min(1, Math.abs(touchState.joyY) * 1.25) : 0;
+        const joyBrake = touchState.joyY > 0.35 ? -0.6 : 0;
 
-  if (!racer.isAI) {
-    if (GameState.playMode === 'online' || racer.id === 'p1') {
-      if (keys['KeyW'] || keys['ArrowUp'] || touchState.gas) throttle = 1;
-      if (keys['KeyS'] || keys['ArrowDown'] || touchState.brake) throttle = -0.6;
-      if (keys['KeyA'] || keys['ArrowLeft']) steer -= 1;
-      if (keys['KeyD'] || keys['ArrowRight']) steer += 1;
-      if (Math.abs(touchState.joyX) > 0.01) {
-        steer = Math.max(-1, Math.min(1, steer + touchState.joyX));
+        if (keys['KeyW'] || touchState.gas) throttle = 1;
+        else if (joyThrottle > 0) throttle = joyThrottle;
+        else if (keys['KeyS'] || touchState.brake) throttle = -0.6;
+        else if (joyBrake < 0) throttle = joyBrake;
+
+        if (Math.abs(touchState.joyX) > 0.14) {
+          steer = Math.max(-1, Math.min(1, touchState.joyX * 1.2));
+        } else {
+          if (keys['KeyA'] || touchState.left) steer -= 1;
+          if (keys['KeyD'] || touchState.right) steer += 1;
+        }
       } else {
-        if (touchState.left) steer -= 1;
-        if (touchState.right) steer += 1;
+        if (keys['ArrowUp']) throttle = 1;
+        if (keys['ArrowDown']) throttle = -0.6;
+        if (keys['ArrowLeft']) steer -= 1;
+        if (keys['ArrowRight']) steer += 1;
       }
-    }
-  } else {
-    const diffCfg = DIFFICULTY_CONFIG[GameState.difficulty];
-    throttle = 1;
-
-    let desiredX = 0;
-    if (racer.z < currentWorld.finishZ + 38) {
-      desiredX = racer.targetHouse.x;
     } else {
-      const lookAheadZ = racer.z - 7.5;
-      const groundPlat = currentWorld.platforms.find(
-        p => lookAheadZ >= p.zEnd && lookAheadZ <= p.zStart
-      );
-      let platCenterX = 0;
-      if (groundPlat) {
-        const ratio = Math.max(0, Math.min(1, (groundPlat.zStart - lookAheadZ) / Math.max(0.001, groundPlat.zStart - groundPlat.zEnd)));
-        platCenterX = groundPlat.movingAmp > 0
-          ? groundPlat.x
-          : (groundPlat.xStart + (groundPlat.xEnd - groundPlat.xStart) * ratio);
-      }
-      if ((!groundPlat || Math.abs(racer.x - platCenterX) > groundPlat.w * 0.46) && racer.grounded) {
-        triggerJump(racer);
-      }
-      desiredX = groundPlat ? platCenterX : Math.sin(racer.z * 0.04) * 3.0;
+      const aiCtrl = this.computeAIControls(dt);
+      throttle = aiCtrl.throttle;
+      steer = aiCtrl.steer;
     }
 
-    steer = Math.max(-1, Math.min(1, (desiredX - racer.x) * 0.36));
+    const maxBaseUnits = this.specs.maxSpeedKmh / 3.2;
+    const activeMult = this.boostTimer > 0 ? this.specs.boostMult : 1.0;
+    const stunMult = this.stunTimer > 0 ? 0.45 : 1.0;
+    const targetMaxSpeed = maxBaseUnits * activeMult * stunMult;
 
-    racer.aiSkillCooldown -= dt;
-    if (racer.aiSkillCooldown <= 0 && racer.skillTimer <= 0 && Math.random() < diffCfg.aiAggro) {
-      triggerVehicleSkill(racer);
-      racer.aiSkillCooldown = 7.5 / diffCfg.aiAggro;
+    if (throttle > 0) {
+      this.speed += this.specs.accelRate * throttle * dt;
+    } else if (throttle < 0) {
+      this.speed += this.specs.accelRate * 1.35 * throttle * dt;
+    } else {
+      this.speed -= 14 * dt;
+    }
+    this.speed = Math.max(0, Math.min(targetMaxSpeed, this.speed));
+
+    const steerForce = steer * this.specs.turnSpeed * 5.2;
+    this.vx += (steerForce - this.vx) * Math.min(1, dt * 10);
+
+    for (const wz of currentWorld.windZones) {
+      if (this.z <= wz.zStart && this.z >= wz.zEnd && Math.abs(this.y - wz.y) < 5) {
+        this.vx += wz.dirX * wz.force * dt * 1.8;
+      }
     }
 
-    if (racer.items.length > 0) {
-      racer.aiShootCooldown -= dt;
-      if (racer.aiShootCooldown <= 0 && Math.random() < diffCfg.aiAggro) {
-        racer.lockedTarget = findNearestTarget(racer);
-        useRacerItem(racer);
-        racer.aiShootCooldown = 4.5 / diffCfg.aiAggro;
+    this.x += this.vx * dt;
+    this.z -= this.speed * dt;
+
+    // 3-Second Hold-to-Glide Flight System
+    const wantsToGlide =
+      this.canFly &&
+      !this.grounded &&
+      this.jumpCount >= 2 &&
+      this.isHoldingJump &&
+      this.glideFuel > 0 &&
+      this.vy <= 1.5;
+
+    if (wantsToGlide) {
+      this.isGliding = true;
+      this.glideFuel = Math.max(0, this.glideFuel - dt);
+      this.vy = Math.max(this.vy, -1.6);
+      if (this.glideFuel <= 0) {
+        this.isGliding = false;
       }
+    } else {
+      this.isGliding = false;
+      this.vy -= 30 * dt;
+    }
+
+    if (this.model.gliderWings) {
+      const targetWingX = this.isGliding ? 1.0 : 0.25;
+      const targetWingZ = this.isGliding ? 1.0 : 0.4;
+      this.model.gliderWings.scale.x += (targetWingX - this.model.gliderWings.scale.x) * Math.min(1, dt * 14);
+      this.model.gliderWings.scale.z += (targetWingZ - this.model.gliderWings.scale.z) * Math.min(1, dt * 14);
+    }
+
+    this.y += this.vy * dt;
+
+    this.resolvePlatformCollision(dt);
+
+    if (this.y < -9.5) {
+      this.takeDamage('🌊 ตกเหวลงน้ำ!');
+      return;
+    }
+
+    const swayFactor = this.specs.stackStability * 0.032;
+    this.stackTiltX += (-this.vx * swayFactor - this.stackTiltX) * Math.min(1, dt * 8);
+    this.stackTiltZ += (this.speed * 0.004 - this.stackTiltZ) * Math.min(1, dt * 6);
+    this.model.cargoAnchor.rotation.z = this.stackTiltX;
+    this.model.cargoAnchor.rotation.x = this.stackTiltZ;
+
+    if (Math.abs(this.stackTiltX) > 0.52 && this.cargo > 0) {
+      this.dropCargo(1);
+      this.stackTiltX *= 0.35;
+      if (this.isPlayer) showToast(getLang() !== 'en' ? '⚠️ เลี้ยวแรงเกินไป พัสดุร่วง 1 กล่อง!' : '⚠️ Sharp turn! Dropped 1 parcel!');
+    }
+
+    this.model.root.position.set(this.x, this.y, this.z);
+    this.model.root.rotation.z = -this.vx * 0.035;
+    this.model.root.rotation.y = -this.vx * 0.015;
+    this.model.root.rotation.x = this.isGliding ? 0.08 : 0;
+
+    const wheelSpin = this.speed * dt * 2.2;
+    if (this.model.frontWheel) this.model.frontWheel.rotation.x -= wheelSpin;
+    if (this.model.rearWheel) this.model.rearWheel.rotation.x -= wheelSpin;
+    this.model.scarf.rotation.y = Math.sin(performance.now() * 0.018) * 0.28;
+
+    this.checkEnvironmentInteractions();
+
+    if (!this.finished && this.z <= currentWorld.finishZ) {
+      this.completeDelivery();
     }
   }
 
-  const baseMaxSpeedUnits = racer.maxSpeedKmh / 3.4;
-  const slopeSpeedBonus = (racer.currentSlope && racer.currentSlope < -0.05) ? 1.32 : 1.0;
-  const glideSpeedBonus = racer.isGliding ? 1.18 : 1.0;
-  const currentMaxSpeed = (racer.turboTimer > 0 ? baseMaxSpeedUnits * racer.boostMult : baseMaxSpeedUnits) * slopeSpeedBonus * glideSpeedBonus;
+  resolvePlatformCollision(dt) {
+    let landed = false;
 
-  if (racer.stunTimer <= 0) {
-    if (throttle > 0) racer.speed += racer.accelRate * throttle * dt;
-    else if (throttle < 0) racer.speed += racer.accelRate * 1.4 * throttle * dt;
-    else if (racer.isGliding) racer.speed = Math.max(racer.speed, baseMaxSpeedUnits * 0.85);
-    else racer.speed *= Math.pow(0.45, dt);
+    for (const plat of currentWorld.platforms) {
+      if (this.z <= plat.zStart + 0.6 && this.z >= plat.zEnd - 0.6) {
+        const ratio = Math.max(0, Math.min(1, (plat.zStart - this.z) / (plat.zStart - plat.zEnd)));
+        const surfaceY = plat.yStart + (plat.yEnd - plat.yStart) * ratio;
+        const centerX = plat.xStart + (plat.xEnd - plat.xStart) * ratio + (plat.x - plat.baseX);
+        const halfW = plat.w / 2;
 
-    if (racer.grounded && racer.currentSlope) {
-      racer.speed -= racer.currentSlope * 28.0 * dt;
-    }
-  } else {
-    racer.speed *= 0.90;
-  }
-
-  racer.speed = Math.max(0, Math.min(currentMaxSpeed, racer.speed));
-
-  racer.x += (steer * racer.turnSpeed * 5.2 + racer.vx) * dt;
-  racer.vx *= Math.pow(0.06, dt);
-
-  racer.z -= racer.speed * dt;
-
-  // ==========================================
-  // ระบบฟิสิกส์การบินร่อน 3 วินาที (Hold 2nd Jump = Glide/Fly for 3s then drop)
-  // ==========================================
-  if (!racer.grounded && racer.canFly && racer.jumpCount >= 2 && racer.jumpHeld && racer.glideEnergy > 0) {
-    racer.isGliding = true;
-    racer.glideEnergy = Math.max(0, racer.glideEnergy - dt);
-    // ร่อนบินลอยตัวนิ่งๆ กลางอากาศ (แทบไม่ตกเลยจนกว่าจะครบ 3 วินาที!)
-    racer.vy = Math.max(-1.2, racer.vy * 0.82);
-
-    if (racer.glideEnergy <= 0) {
-      racer.isGliding = false;
-      if (!racer.isAI) showToast('🪂 พลังงานร่อนหมดแล้ว! กำลังร่วงลงพื้น');
-    }
-  } else {
-    racer.isGliding = false;
-    racer.vy -= 26.5 * dt;
-  }
-
-  racer.y += racer.vy * dt;
-
-  // Platform collision
-  let landedPlat = null;
-  let landedSurfaceY = -999;
-  const wasGrounded = racer.grounded;
-  const prevSlope = racer.currentSlope || 0;
-
-  let landedCenterX = 0;
-  for (const p of currentWorld.platforms) {
-    if (racer.z >= p.zEnd - 0.6 && racer.z <= p.zStart + 0.6) {
-      const t = Math.max(0, Math.min(1, (p.zStart - racer.z) / Math.max(0.001, p.zStart - p.zEnd)));
-      const roadCenterX = p.movingAmp > 0 ? p.x : (p.xStart + (p.xEnd - p.xStart) * t);
-
-      if (racer.x >= roadCenterX - p.w / 2 - 0.45 && racer.x <= roadCenterX + p.w / 2 + 0.45) {
-        const surfaceY = p.yStart + (p.yEnd - p.yStart) * t;
-        const snapDownTolerance = wasGrounded ? 1.35 : 0.75;
-        if (racer.vy <= 2.5 && racer.y >= surfaceY - snapDownTolerance && racer.y <= surfaceY + 0.85) {
-          if (!landedPlat || surfaceY > landedSurfaceY) {
-            landedPlat = p;
-            landedSurfaceY = surfaceY;
-            landedCenterX = roadCenterX;
+        if (Math.abs(this.x - centerX) <= halfW + 0.35) {
+          if (this.y <= surfaceY + 0.35 && this.y >= surfaceY - 1.6 && this.vy <= 2.5) {
+            this.y = surfaceY;
+            this.vy = 0;
+            this.grounded = true;
+            this.jumpCount = 0;
+            this.isGliding = false;
+            if (this.canFly) {
+              this.glideFuel = Math.min(this.maxGlideTime, this.glideFuel + dt * 2.5);
+            }
+            if (plat.deltaX) this.x += plat.deltaX;
+            landed = true;
+            break;
           }
         }
       }
     }
+
+    if (!landed && this.vy < -1.0) {
+      this.grounded = false;
+    }
   }
 
-  if (landedPlat) {
-    racer.y = landedSurfaceY;
-    racer.vy = 0;
-    racer.grounded = true;
-    racer.jumpCount = 0;
-    racer.isGliding = false;
-    racer.glideEnergy = racer.maxGlideEnergy; // แตะพื้นเมื่อไหร่ รีชาร์จพลังงานบินร่อนเต็ม 3.0 วิทันที!
-    racer.currentSlope = landedPlat.slope;
-    if (landedPlat.deltaX) racer.x += landedPlat.deltaX;
+  checkEnvironmentInteractions() {
+    for (const bp of currentWorld.boostPads) {
+      if (Math.hypot(this.x - bp.x, this.z - bp.z) < bp.radius && Math.abs(this.y - bp.y) < 2.2) {
+        if (this.boostTimer < 1.2) {
+          this.boostTimer = 1.8;
+          if (this.isPlayer) {
+            SoundFX.boost();
+            triggerCameraShake(0.25, 0.15);
+          }
+        }
+      }
+    }
 
-    if (Math.abs(landedPlat.slope) < 0.05) {
-      racer.safeX = landedCenterX;
-      racer.safeY = landedSurfaceY + 1.8;
-      racer.safeZ = racer.z + 2;
+    for (const sp of currentWorld.bouncePads) {
+      if (Math.hypot(this.x - sp.x, this.z - sp.z) < sp.radius && Math.abs(this.y - sp.y) < 2.0) {
+        if (this.vy < 12) {
+          this.vy = 22.5;
+          this.grounded = false;
+          this.jumpCount = 1;
+          spawnAirRing(sp.x, sp.y + 0.4, sp.z);
+          if (this.isPlayer) {
+            SoundFX.bounce();
+            showToast('🟡 แท่นสปริงดีดทะยานฟ้า!');
+          }
+        }
+      }
     }
-  } else {
-    if (wasGrounded && prevSlope > 0.08 && racer.vy <= 0) {
-      racer.vy = Math.min(13.5, racer.speed * prevSlope * 1.15);
-      if (!racer.isAI) SoundFX.jump(true);
+
+    for (const cp of currentWorld.cargoPickups) {
+      if (cp.active && Math.hypot(this.x - cp.mesh.position.x, this.z - cp.mesh.position.z) < 2.2 && Math.abs(this.y - cp.mesh.position.y) < 2.4) {
+        cp.active = false;
+        cp.respawnTimer = 6.5;
+        cp.mesh.visible = false;
+        this.addCargo(1);
+        if (this.isPlayer) {
+          SoundFX.pickup();
+          pickupComboCount += 1;
+          pickupComboTimer = 4.5;
+          if (pickupComboCount >= 2) {
+            showToast(`🔥 เก็บพัสดุต่อเนื่อง x${pickupComboCount}!`);
+          }
+        }
+      }
     }
-    racer.grounded = false;
-    racer.currentSlope = 0;
+
+    for (const ib of currentWorld.itemBoxes) {
+      if (ib.active && Math.hypot(this.x - ib.mesh.position.x, this.z - ib.mesh.position.z) < 2.3 && Math.abs(this.y - ib.mesh.position.y) < 2.4) {
+        ib.active = false;
+        ib.respawnTimer = 6.0;
+        ib.mesh.visible = false;
+        const randItem = SABOTAGE_ITEMS[Math.floor(Math.random() * SABOTAGE_ITEMS.length)];
+        this.addItem(randItem);
+      }
+    }
+
+    for (const obs of currentWorld.obstacles) {
+      let hit = false;
+      let label = '💥 ชนสิ่งกีดขวาง!';
+
+      if (obs.type === 'boulder') {
+        const d = Math.hypot(this.x - obs.mesh.position.x, this.z - obs.z);
+        if (d < 2.0 && Math.abs(this.y - obs.baseY) < 2.2) {
+          hit = true;
+          label = '🪨 โดนลูกหินยักษ์ทับ!';
+        }
+      } else if (obs.type === 'sweeper') {
+        if (Math.abs(this.z - obs.z) < 1.2 && Math.abs(this.y - obs.baseY) < 1.6) {
+          const angle = obs.mesh.rotation.y;
+          const localX = Math.cos(angle) * (this.x - obs.baseX) - Math.sin(angle) * (this.z - obs.z);
+          if (Math.abs(localX) < 3.4) {
+            hit = true;
+            label = '🚧 โดนไม้กั้นหมุนฟาด!';
+          }
+        }
+      } else if (obs.type === 'bumper') {
+        if (Math.hypot(this.x - obs.baseX, this.z - obs.z) < 2.1 && Math.abs(this.y - obs.baseY) < 2.3) {
+          hit = true;
+          label = '⚡ ชนเสาไฟฟ้าช็อต!';
+        }
+      } else if (obs.type === 'hammer') {
+        if (Math.abs(this.z - obs.z) < 1.3 && Math.abs(this.y - obs.baseY) < 2.0) {
+          const angle = obs.mesh.rotation.y;
+          const localX = Math.cos(angle) * (this.x - obs.baseX) - Math.sin(angle) * (this.z - obs.z);
+          if (Math.abs(localX) < 5.3) {
+            hit = true;
+            label = '🔨 โดนค้อนยักษ์เหวี่ยงฟาด!';
+          }
+        }
+      } else if (obs.type === 'pendulum' && obs.fireBall) {
+        const ballWorldPos = new THREE.Vector3();
+        obs.fireBall.getWorldPosition(ballWorldPos);
+        if (Math.hypot(this.x - ballWorldPos.x, this.z - ballWorldPos.z) < 1.9 && Math.abs(this.y - ballWorldPos.y) < 2.2) {
+          hit = true;
+          label = '🔥 โดนลูกตุ้มเพลิงกระแทก!';
+        }
+      }
+
+      if (hit) {
+        if (this.activeSkillMode === 'giant') {
+          obs.mesh.visible = false;
+          obs.z = 99999;
+          if (this.isPlayer) {
+            GameState.save.money += 30;
+            updateMoneyDisplays();
+            triggerCameraShake(0.4, 0.25);
+            showToast('🦖 ชนสิ่งกีดขวางพังกระจุย +$30!');
+          }
+        } else {
+          this.takeDamage(label);
+          break;
+        }
+      }
+    }
   }
 
-  // Boost Pads
-  currentWorld.boostPads.forEach(pad => {
-    if (Math.hypot(racer.x - pad.x, racer.z - pad.z) < pad.radius && Math.abs(racer.y - pad.y) < 1.6) {
-      if (racer.turboTimer < 1.2) {
-        racer.turboTimer = 1.5;
-        if (!racer.isAI) SoundFX.boost();
+  computeAIControls(dt) {
+    this.aiDecisionTimer -= dt;
+    const diff = DIFFICULTY_CONFIG[GameState.difficulty] || DIFFICULTY_CONFIG.normal;
+
+    if (this.aiDecisionTimer <= 0) {
+      this.aiDecisionTimer = 0.22;
+
+      if (this.z < currentWorld.finishZ + 55) {
+        this.aiTargetLane = currentWorld.finishX + this.targetHouse.x;
+      } else {
+        let currentPlat = null;
+        for (const p of currentWorld.platforms) {
+          if (this.z <= p.zStart + 5 && this.z >= p.zEnd - 5) {
+            currentPlat = p;
+            break;
+          }
+        }
+        const safeCenter = currentPlat ? currentPlat.x : 0;
+        const safeHalfW = currentPlat ? Math.max(2.0, currentPlat.w / 2 - 1.8) : 4.2;
+
+        let desiredX = safeCenter + (Math.random() - 0.5) * safeHalfW * 1.4;
+
+        for (const obs of currentWorld.obstacles) {
+          if (obs.z < this.z && obs.z > this.z - 28) {
+            if (Math.abs(obs.baseX - desiredX) < 3.5) {
+              desiredX = obs.baseX > safeCenter ? safeCenter - safeHalfW * 0.75 : safeCenter + safeHalfW * 0.75;
+              if (this.grounded && Math.random() < 0.75) this.jump(true);
+            }
+          }
+        }
+        this.aiTargetLane = Math.max(safeCenter - safeHalfW, Math.min(safeCenter + safeHalfW, desiredX));
+      }
+
+      if (this.items.length > 0 && Math.random() < diff.aiAggro * 0.4) {
+        this.useItem();
+      }
+      if (this.skillTimer <= 0 && Math.random() < diff.aiAggro * 0.22) {
+        this.activateSkill();
       }
     }
-  });
 
-  // Bounce Pads
-  currentWorld.bouncePads.forEach(pad => {
-    if (Math.hypot(racer.x - pad.x, racer.z - pad.z) < pad.radius && Math.abs(racer.y - pad.y) < 1.6) {
-      racer.vy = 16.5;
-      racer.grounded = false;
-      racer.jumpCount = 1;
-      racer.glideEnergy = racer.maxGlideEnergy;
-      if (!racer.isAI) {
-        SoundFX.bounce();
-        showToast(`🟡 ${racer.name} เหยียบแท่นสปริงเหินฟ้า!`);
+    for (const p of currentWorld.platforms) {
+      if (this.z <= p.zEnd + 4.8 && this.z >= p.zEnd - 1.5 && this.grounded) {
+        this.jump(true);
       }
     }
-  });
 
-  // Crosswind Fan Zones
-  if (currentWorld.windZones && racer.shieldTimer <= 0 && racer.phaseTimer <= 0) {
-    currentWorld.windZones.forEach(wz => {
-      if (racer.z <= wz.zStart && racer.z >= wz.zEnd && Math.abs(racer.y - wz.y) < 3.5) {
-        racer.x += wz.dirX * wz.force * dt;
+    const dx = this.aiTargetLane - this.x;
+    const steer = Math.max(-1, Math.min(1, dx * 0.45));
+    return { throttle: 1, steer };
+  }
+
+  completeDelivery() {
+    this.finished = true;
+    const finishedCount = racers.filter(r => r.finished).length;
+    this.finishOrder = finishedCount;
+
+    let closestHouse = currentWorld.finishHouses[0];
+    let bestDist = Infinity;
+    for (const h of currentWorld.finishHouses) {
+      const d = Math.abs(this.x - h.x);
+      if (d < bestDist) {
+        bestDist = d;
+        closestHouse = h;
       }
+    }
+
+    this.deliveredCorrectly = (closestHouse.key === this.targetHouse.key) && this.cargo > 0;
+
+    if (this.isPlayer) {
+      const diffMult = DIFFICULTY_CONFIG[GameState.difficulty].rewardMult;
+      const placeBonus = this.finishOrder === 1 ? 120 : (this.finishOrder === 2 ? 60 : 25);
+      const cargoBonus = this.cargo * 35;
+
+      if (this.deliveredCorrectly) {
+        this.rewardEarned = Math.round((placeBonus + cargoBonus) * diffMult);
+        SoundFX.deliver(true);
+      } else {
+        this.rewardEarned = Math.round(placeBonus * 0.35);
+        SoundFX.deliver(false);
+      }
+
+      if (this.playerIndex === 0) {
+        GameState.save.money += this.rewardEarned;
+        writeSaveData();
+        updateMoneyDisplays();
+      }
+
+      const humanPlayers = racers.filter(r => r.isPlayer && !r.isRemote);
+      if (humanPlayers.every(p => p.finished)) {
+        setTimeout(showStageResultModal, 900);
+      }
+    }
+  }
+}
+
+function findBestTargetFor(shooter) {
+  let best = null;
+  let bestScore = Infinity;
+
+  for (const r of racers) {
+    if (r === shooter || r.finished || r.deadTimer > 0) continue;
+    const dz = shooter.z - r.z;
+    if (dz > 2 && dz < 75) {
+      const lateral = Math.abs(r.x - shooter.x);
+      const score = dz + lateral * 2.2;
+      if (score < bestScore) {
+        bestScore = score;
+        best = r;
+      }
+    }
+  }
+  return best;
+}
+
+function spawnProjectile(owner, target, itemType) {
+  const color = itemType === 'shock_bolt' ? 0x38bdf8 : 0xff2d55;
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.45, 12, 12),
+    new THREE.MeshBasicMaterial({ color })
+  );
+  mesh.position.set(owner.x, owner.y + 1.2, owner.z - 1.4);
+  scene.add(mesh);
+
+  projectiles.push({
+    mesh,
+    owner,
+    target,
+    itemType,
+    x: owner.x,
+    y: owner.y + 1.2,
+    z: owner.z - 1.4,
+    life: 3.2
+  });
+}
+
+function spawnAirRing(x, y, z) {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.5, 1.35, 24),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(x, y, z);
+  scene.add(ring);
+  airRings.push({ mesh: ring, life: 0.45 });
+}
+
+function spawnExplosion(x, y, z) {
+  const colors = [0xff3b30, 0xfacc15, 0xf97316, 0xffffff];
+  for (let i = 0; i < 18; i++) {
+    const p = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 0.38, 0.38),
+      new THREE.MeshBasicMaterial({ color: colors[i % colors.length] })
+    );
+    p.position.set(x, y, z);
+    scene.add(p);
+    explosionParticles.push({
+      mesh: p,
+      vx: (Math.random() - 0.5) * 18,
+      vy: Math.random() * 14 + 4,
+      vz: (Math.random() - 0.5) * 18,
+      life: 0.85
     });
   }
+}
 
-  if (racer.y < -10.0) {
-    damageOrKillRacer(racer, 'ตกเหวลาวา/น้ำลึก!', 0, true);
-    return;
-  }
+function updateProjectilesAndFX(dt) {
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    p.life -= dt;
 
-  // Pickups
-  const pickupRadius = racer.magnetTimer > 0 ? 16.0 : 2.3;
-  const pickupHeight = racer.magnetTimer > 0 ? 12.0 : 2.5;
-  currentWorld.cargoPickups.forEach(c => {
-    if (!c.active) return;
-    if (Math.hypot(racer.x - c.mesh.position.x, racer.z - c.mesh.position.z) < pickupRadius && Math.abs(racer.y - c.mesh.position.y) < pickupHeight) {
-      c.active = false;
-      c.mesh.visible = false;
-      c.respawnTimer = 6;
-      if (racer.cargoCount < racer.maxCargo) {
-        racer.cargoCount++;
-        rebuildCargoMeshes(racer.model.cargoAnchor, racer.cargoCount);
-        if (!racer.isAI) SoundFX.pickup();
-      }
-    }
-  });
-
-  currentWorld.itemBoxes.forEach(b => {
-    if (!b.active) return;
-    if (Math.hypot(racer.x - b.mesh.position.x, racer.z - b.mesh.position.z) < 2.2 && Math.abs(racer.y - b.mesh.position.y) < 2.4) {
-      b.active = false;
-      b.mesh.visible = false;
-      b.respawnTimer = 5;
-      if (racer.items.length < 3) {
-        const rnd = SABOTAGE_ITEMS[Math.floor(Math.random() * SABOTAGE_ITEMS.length)];
-        racer.items.push(rnd);
-        if (!racer.isAI) {
-          SoundFX.pickup();
-          showToast(getLang()==='en' ? `${racer.name} got ${rnd.icon} ${t(rnd.nameKey)}` : `${racer.name} ได้รับ ${rnd.icon} ${t(rnd.nameKey)}`);
-        }
-      }
-    }
-  });
-
-  // Obstacles
-  currentWorld.obstacles.forEach(obs => {
-    if (racer.stunTimer > 0) return;
-    let hit = false;
-    let knockDir = 0;
-
-    if (obs.type === 'boulder') {
-      const dx = racer.x - obs.mesh.position.x;
-      if (Math.hypot(dx, racer.z - obs.z) < 2.0 && Math.abs(racer.y - obs.baseY) < 2.5) {
-        hit = true;
-        knockDir = dx >= 0 ? 1 : -1;
-      }
-    } else if (obs.type === 'bumper') {
-      const dx = racer.x - obs.baseX;
-      if (Math.hypot(dx, racer.z - obs.z) < 2.2 && Math.abs(racer.y - obs.baseY) < 2.5) {
-        hit = true;
-        knockDir = dx >= 0 ? 1.45 : -1.45;
-      }
-    } else if (obs.type === 'sweeper' && obs.bar) {
-      const barX = obs.mesh.position.x;
-      const dx = racer.x - barX;
-      if (Math.abs(racer.z - obs.z) < 1.1 && Math.abs(dx) < 3.3 && racer.y < obs.baseY + 1.35 && racer.y > obs.baseY - 0.5) {
-        hit = true;
-        knockDir = dx >= 0 ? 1.2 : -1.2;
-      }
-    } else if (obs.type === 'hammer') {
-      const dx = racer.x - obs.baseX;
-      if (Math.abs(racer.z - obs.z) < 1.7 && Math.abs(dx) < 5.5 && Math.abs(racer.y - obs.baseY) < 2.0) {
-        hit = true;
-        knockDir = dx >= 0 ? 1.15 : -1.15;
-      }
-    } else if (obs.type === 'pendulum' && obs.fireBall) {
-      const wp = new THREE.Vector3();
-      obs.fireBall.getWorldPosition(wp);
-      const dx = racer.x - wp.x;
-      if (Math.hypot(dx, racer.z - wp.z) < 1.9 && Math.abs(racer.y - wp.y) < 2.2) {
-        hit = true;
-        knockDir = dx >= 0 ? 1.25 : -1.25;
-      }
+    if (p.target && !p.target.finished && p.target.deadTimer <= 0) {
+      const dx = p.target.x - p.x;
+      const dy = (p.target.y + 1.0) - p.y;
+      const dz = p.target.z - p.z;
+      const dist = Math.max(0.1, Math.hypot(dx, dy, dz));
+      const speed = 58;
+      p.x += (dx / dist) * speed * dt;
+      p.y += (dy / dist) * speed * dt;
+      p.z += (dz / dist) * speed * dt;
+    } else {
+      p.z -= 62 * dt;
     }
 
-    if (hit) {
-      if (racer.giantTimer > 0) {
-        spawnExplosionEffect(obs.mesh.position.x, obs.baseY, obs.z, 0xfacc15, 18);
-        obs.z += 9999;
-        obs.mesh.visible = false;
-        if (!racer.isAI) {
-          GameState.save.money += 40;
-          writeSaveData();
-          updateMoneyDisplays();
-          SoundFX.deliver(true);
-          showToast(`💥 บดขยี้อุปสรรคกระจุย! รับโบนัส +$40`);
-        }
-      } else if (racer.phaseTimer > 0 || racer.shieldTimer > 0) {
-        // Protected
-      } else {
-        damageOrKillRacer(racer, 'ชนกับดักอุปสรรค!', knockDir, true);
-      }
-    }
-  });
+    p.mesh.position.set(p.x, p.y, p.z);
 
-  if (racer.items.length > 0 && racer.items[0].isAttack) {
-    racer.lockedTarget = findNearestTarget(racer);
-  } else {
-    racer.lockedTarget = null;
-  }
-
-  // Finish Delivery
-  if (racer.z <= currentWorld.finishZ - 5) {
-    let delivered = null;
-    for (const h of currentWorld.finishHouses) {
-      if (Math.hypot(racer.x - h.x, racer.z - h.z) < 4.6) {
-        delivered = h;
+    let hitRacer = null;
+    for (const r of racers) {
+      if (r === p.owner || r.finished || r.deadTimer > 0) continue;
+      if (Math.hypot(r.x - p.x, r.z - p.z) < 1.8 && Math.abs((r.y + 1) - p.y) < 2.0) {
+        hitRacer = r;
         break;
       }
     }
 
-    if (delivered) {
-      if (delivered.key === racer.targetHouse.key) {
-        racer.finished = true;
-        const rank = racers.filter(r => r.finished).length;
-        racer.finishRank = rank;
-
-        const diffCfg = DIFFICULTY_CONFIG[GameState.difficulty];
-        const rankBonus = rank === 1 ? 85 : (rank === 2 ? 45 : 25);
-        racer.earnedMoney = Math.round((racer.cargoCount * 24 + rankBonus) * diffCfg.rewardMult);
-
-        if (!racer.isAI) {
-          GameState.save.money += racer.earnedMoney;
-          writeSaveData();
-          updateMoneyDisplays();
-          SoundFX.deliver(true);
-        }
-        checkStageComplete();
-      } else {
-        racer.z = currentWorld.finishZ - 2;
-        racer.speed = 0;
-        if (racer.cargoCount > 1) {
-          racer.cargoCount--;
-          rebuildCargoMeshes(racer.model.cargoAnchor, racer.cargoCount);
-        }
-        if (!racer.isAI) {
-          SoundFX.deliver(false);
-          const hLbl = getLang() !== 'en' ? racer.targetHouse.labelTh : racer.targetHouse.labelEn;
-          showToast(getLang() !== 'en' ? `❌ ส่งผิดบ้าน! เป้าหมายคือ ${hLbl}` : `❌ Wrong house! Target is ${hLbl}`);
-        }
-      }
-    } else if (racer.z < currentWorld.finishZ - 28) {
-      racer.z = currentWorld.finishZ - 4;
-    }
-  }
-
-  // Model Transform
-  racer.model.root.position.set(racer.x, racer.y, racer.z);
-  racer.model.root.rotation.z = -steer * 0.16;
-  const targetPitch = racer.isGliding
-    ? 0.08
-    : (racer.grounded ? Math.atan(racer.currentSlope || 0) : Math.max(-0.4, Math.min(0.4, racer.vy * 0.03)));
-  racer.model.root.rotation.x += (targetPitch - racer.model.root.rotation.x) * 0.25;
-  racer.model.frontWheel.rotation.x -= racer.speed * dt * 1.8;
-  racer.model.rearWheel.rotation.x -= racer.speed * dt * 1.8;
-  racer.model.scarf.rotation.y = Math.sin(performance.now() * 0.015) * 0.35;
-  racer.model.cargoAnchor.rotation.z = steer * 0.14 * racer.stackStability;
-}
-
-function updateWorldAndProjectiles(dt, elapsed) {
-  if (currentWorld.liquidPlane) {
-    currentWorld.liquidPlane.position.y = -10.5 + Math.sin(elapsed * 2.5) * 0.18;
-  }
-
-  currentWorld.platforms.forEach(p => {
-    if (p.movingAmp > 0) {
-      const prevX = p.x;
-      p.x = p.baseX + Math.sin(elapsed * p.movingSpeed + p.phase) * p.movingAmp;
-      p.deltaX = p.x - prevX;
-      p.mesh.position.x = p.x;
-    }
-  });
-
-  if (currentWorld.windZones) {
-    currentWorld.windZones.forEach(wz => {
-      if (wz.blade) wz.blade.rotation.x += dt * 14;
-    });
-  }
-
-  currentWorld.obstacles.forEach(obs => {
-    const sm = obs.speedMult || 1;
-    if (obs.type === 'boulder') {
-      obs.mesh.position.x = obs.baseX + Math.sin(elapsed * 2.1 * sm + obs.phase) * 6.5;
-      obs.mesh.rotation.z -= dt * 3.5 * sm;
-    } else if (obs.type === 'sweeper') {
-      obs.mesh.position.x = obs.baseX + Math.sin(elapsed * 2.4 * sm + obs.phase) * 5.2;
-    } else if (obs.type === 'hammer') {
-      obs.arm.rotation.y += dt * (2.2 + GameState.stageIndex * 0.55);
-    } else if (obs.type === 'pendulum' && obs.pivot) {
-      obs.pivot.rotation.z = Math.sin(elapsed * 2.6 * sm + obs.phase) * 0.75;
-    }
-  });
-
-  currentWorld.cargoPickups.forEach(c => {
-    if (c.active) c.mesh.rotation.y += dt * 2.2;
-    else {
-      c.respawnTimer -= dt;
-      if (c.respawnTimer <= 0) { c.active = true; c.mesh.visible = true; }
-    }
-  });
-
-  currentWorld.itemBoxes.forEach(b => {
-    if (b.active) { b.mesh.rotation.y += dt * 3.0; b.mesh.rotation.x += dt * 1.5; }
-    else {
-      b.respawnTimer -= dt;
-      if (b.respawnTimer <= 0) { b.active = true; b.mesh.visible = true; }
-    }
-  });
-
-  for (let i = projectiles.length - 1; i >= 0; i--) {
-    const p = projectiles[i];
-    p.life -= dt;
-    if (p.life <= 0) {
+    if (hitRacer) {
+      hitRacer.takeDamage(p.itemType === 'shock_bolt' ? '⚡ โดนสายฟ้าช็อตระเบิด!' : '💣 โดนระเบิดติดตามเต็มๆ!');
       scene.remove(p.mesh);
       projectiles.splice(i, 1);
       continue;
     }
-    if (p.target && !p.target.finished) {
-      const targetPos = new THREE.Vector3(p.target.x, p.target.y + 1.1, p.target.z);
-      const dir = targetPos.clone().sub(p.mesh.position).normalize();
-      p.mesh.position.addScaledVector(dir, p.speed * dt);
-      if (p.mesh.position.distanceTo(targetPos) < 1.6) {
-        p.target.stunTimer = 1.0;
-        p.target.speed *= 0.35;
-        p.target.vx = (Math.random() < 0.5 ? -1 : 1) * 16.0;
-        p.target.vy = 4.8;
-        if (p.target.cargoCount > 1) {
-          p.target.cargoCount = Math.max(1, p.target.cargoCount - 2);
-          rebuildCargoMeshes(p.target.model.cargoAnchor, p.target.cargoCount);
-        }
-        if (!p.target.isAI) {
-          SoundFX.hit();
-          showToast(`⚡ ${p.target.name} โดนไอเทมแกล้งเต็มๆ!`);
-        }
-        scene.remove(p.mesh);
-        projectiles.splice(i, 1);
-      }
-    } else {
-      p.mesh.position.z -= p.speed * dt;
+
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      projectiles.splice(i, 1);
     }
   }
 
   for (let i = airRings.length - 1; i >= 0; i--) {
-    const a = airRings[i];
-    a.life -= dt;
-    a.mesh.scale.addScalar(dt * 4.5);
-    a.mesh.material.opacity = Math.max(0, a.life * 2);
-    if (a.life <= 0) {
-      scene.remove(a.mesh);
+    const r = airRings[i];
+    r.life -= dt;
+    r.mesh.scale.addScalar(dt * 5.5);
+    r.mesh.material.opacity = Math.max(0, r.life * 2);
+    if (r.life <= 0) {
+      scene.remove(r.mesh);
       airRings.splice(i, 1);
     }
   }
@@ -1270,546 +1355,664 @@ function updateWorldAndProjectiles(dt, elapsed) {
   }
 }
 
-function checkStageComplete() {
-  const humanPlayers = racers.filter(r => !r.isAI);
-  if (humanPlayers.every(p => p.finished)) {
-    GameState.screenMode = 'result';
-    document.getElementById('lock-reticle-p1').style.display = 'none';
-    document.getElementById('lock-reticle-p2').style.display = 'none';
+// ==========================================
+// Start Race & Online Multiplayer Sync
+// ==========================================
+function clearRaceObjects() {
+  if (currentWorld) {
+    scene.remove(currentWorld.worldGroup);
+    currentWorld = null;
+  }
+  racers.forEach(r => scene.remove(r.model.root));
+  racers = [];
+  projectiles.forEach(p => scene.remove(p.mesh));
+  projectiles = [];
+  airRings.forEach(r => scene.remove(r.mesh));
+  airRings = [];
+  explosionParticles.forEach(ep => scene.remove(ep.mesh));
+  explosionParticles = [];
+}
 
-    const details = document.getElementById('result-details');
-    details.innerHTML = humanPlayers.map(p => `
-      <div>
-        <b>${p.name}</b> — อันดับ <b>#${p.finishRank}</b> |
-        ส่งพัสดุ <b>${p.cargoCount} ชั้น</b> |
-        รับเงิน <span style="color:#facc15;font-weight:900">+$${p.earnedMoney}</span>
-      </div>
-    `).join('');
-
-    document.getElementById('result-overlay').classList.remove('hidden');
+function triggerRaceCountdown() {
+  raceCountdownTimer = 2.6;
+  lastCountdownInt = 4;
+  const cdEl = document.getElementById('countdown-banner');
+  if (cdEl) {
+    cdEl.classList.remove('hidden');
+    cdEl.textContent = '3';
   }
 }
 
-function updatePlayerHUD(racer, prefix) {
-  const kmh = Math.round(racer.speed * 3.4);
-  document.getElementById(`${prefix}-speed`).textContent = kmh;
-  const pct = Math.min(100, Math.round((kmh / racer.maxSpeedKmh) * 100));
-  document.getElementById(`${prefix}-throttle-fill`).style.width = `${pct}%`;
+function startRace(stageIndex) {
+  if (previewWorld) {
+    scene.remove(previewWorld.worldGroup);
+    previewWorld = null;
+    previewStageIndex = -1;
+  }
+  if (menuShowroomGroup) {
+    scene.remove(menuShowroomGroup);
+    menuShowroomGroup = null;
+  }
+  clearRaceObjects();
 
-  const hpEl = document.getElementById(`${prefix}-hp`);
-  if (hpEl) {
-    hpEl.textContent = racer.hp > 0 ? (racer.canFly ? '🪂 FLY-1HIT' : '❤️ 1-HIT') : '💀 DEAD';
+  GameState.stageIndex = stageIndex;
+  GameState.screenMode = 'race';
+  pickupComboCount = 0;
+  pickupComboTimer = 0;
+
+  document.getElementById('main-menu-shell').classList.add('hidden');
+  document.getElementById('garage-page').classList.add('hidden');
+  document.getElementById('result-overlay').classList.add('hidden');
+  document.getElementById('wasted-banner').classList.add('hidden');
+  document.getElementById('hud-layer').classList.remove('hidden');
+  MobilePadManager.syncVisibility();
+
+  currentWorld = buildStageWorld(scene, stageIndex);
+  applyGraphicsSettings();
+
+  const isTh = getLang() !== 'en';
+  document.getElementById('hud-stage-title').textContent = isTh
+    ? currentWorld.config.name
+    : currentWorld.config.nameEn;
+  const diffCfg = DIFFICULTY_CONFIG[GameState.difficulty] || DIFFICULTY_CONFIG.normal;
+  document.getElementById('hud-diff-badge').textContent = isTh ? diffCfg.labelTh : diffCfg.labelEn;
+
+  const is2P = GameState.playMode === '2p';
+  document.getElementById('hud-p2').classList.toggle('hidden', !is2P);
+  document.getElementById('split-divider').style.display = is2P ? 'block' : 'none';
+
+  const p1Specs = GameState.getPlayerSpecs();
+  const p1 = new Racer({
+    id: 'p1',
+    name: isTh ? 'ไรเดอร์ 01' : 'RIDER 01',
+    isPlayer: true,
+    playerIndex: 0,
+    startX: is2P ? -3.0 : -3.2,
+    color: GameState.save.color,
+    character: GameState.save.character,
+    upgrades: GameState.save.upgrades,
+    specs: p1Specs
+  });
+  racers.push(p1);
+
+  const botColors = ['#007aff', '#34c759', '#af52de', '#f97316'];
+  const botVehicles = ['dirtbike', 'superbike', 'aero_glider', 'hovertrike'];
+  const botNames = ['บอทสายฟ้า', 'บอทนักบิด', 'บอทเทอร์โบ'];
+  const botCount = diffCfg.botCount || 3;
+  const laneOffsets = [-1.0, 1.4, 3.6];
+
+  for (let i = 0; i < botCount; i++) {
+    const bVehId = botVehicles[i % botVehicles.length];
+    const bVehMeta = VEHICLE_CATALOG.find(v => v.id === bVehId) || VEHICLE_CATALOG[0];
+    racers.push(new Racer({
+      id: `bot_${i}`,
+      name: isTh ? (botNames[i] || `บอท 0${i + 1}`) : `BOT 0${i + 1}`,
+      isPlayer: false,
+      startX: laneOffsets[i % laneOffsets.length],
+      color: botColors[i % botColors.length],
+      upgrades: { engine: 2, accel: 2, handling: 2, rack: 2 },
+      specs: {
+        vehicleType: bVehId,
+        canFly: !!bVehMeta.canFly,
+        skillCooldown: 8.5,
+        maxSpeedKmh: diffCfg.aiTopSpeedBase + i * 5,
+        accelRate: 25 * diffCfg.aiSpeedMult,
+        boostMult: 1.24,
+        turnSpeed: 2.3,
+        stackStability: 0.45,
+        maxCargo: 8
+      }
+    }));
   }
 
-  // แถบพลังงานร่อนบิน 3 วิ (แสดงเมื่อใช้รถบินได้)
-  const glideWrap = document.getElementById(`${prefix}-glide-wrap`);
-  const glideStatus = document.getElementById(`${prefix}-glide-status`);
-  const glideFill = document.getElementById(`${prefix}-glide-fill`);
-  if (glideWrap && glideStatus && glideFill) {
-    if (racer.canFly) {
-      glideWrap.classList.remove('hidden');
-      glideStatus.textContent = `${racer.glideEnergy.toFixed(1)}s`;
-      glideFill.style.width = `${Math.round((racer.glideEnergy / racer.maxGlideEnergy) * 100)}%`;
-    } else {
-      glideWrap.classList.add('hidden');
+  setupPlayerHUDStatic();
+  triggerRaceCountdown();
+}
+
+function launchOnlineMultiplayerRace(roomData, myPeerId) {
+  if (previewWorld) {
+    scene.remove(previewWorld.worldGroup);
+    previewWorld = null;
+    previewStageIndex = -1;
+  }
+  if (menuShowroomGroup) {
+    scene.remove(menuShowroomGroup);
+    menuShowroomGroup = null;
+  }
+  clearRaceObjects();
+
+  GameState.playMode = 'online';
+  GameState.stageIndex = roomData.stageIndex || 0;
+  GameState.difficulty = roomData.difficulty || 'normal';
+  GameState.screenMode = 'race';
+  pickupComboCount = 0;
+  pickupComboTimer = 0;
+
+  document.getElementById('main-menu-shell').classList.add('hidden');
+  document.getElementById('garage-page').classList.add('hidden');
+  document.getElementById('result-overlay').classList.add('hidden');
+  document.getElementById('wasted-banner').classList.add('hidden');
+  document.getElementById('hud-layer').classList.remove('hidden');
+  document.getElementById('hud-p2').classList.add('hidden');
+  document.getElementById('split-divider').style.display = 'none';
+  MobilePadManager.syncVisibility();
+
+  currentWorld = buildStageWorld(scene, GameState.stageIndex);
+  applyGraphicsSettings();
+
+  const isTh = getLang() !== 'en';
+  const diffCfg = DIFFICULTY_CONFIG[GameState.difficulty] || DIFFICULTY_CONFIG.normal;
+  document.getElementById('hud-stage-title').textContent = `${isTh ? currentWorld.config.name : currentWorld.config.nameEn} (ONLINE)`;
+  document.getElementById('hud-diff-badge').textContent = `${roomData.players.length}P + ${diffCfg.botCount} AI`;
+
+  const lanes = [-3.6, -1.2, 1.2, 3.6];
+  roomData.players.forEach((pInfo, idx) => {
+    const isMe = pInfo.id === myPeerId;
+    const vehMeta = VEHICLE_CATALOG.find(v => v.id === pInfo.vehicleType) || VEHICLE_CATALOG[0];
+    const specs = isMe ? GameState.getPlayerSpecs() : {
+      vehicleType: vehMeta.id,
+      canFly: !!vehMeta.canFly,
+      skillCooldown: vehMeta.skillCooldown,
+      maxSpeedKmh: 115,
+      accelRate: 28,
+      boostMult: 1.3,
+      turnSpeed: 2.5,
+      stackStability: 0.6,
+      maxCargo: 10
+    };
+
+    racers.push(new Racer({
+      id: pInfo.id,
+      name: pInfo.name,
+      isPlayer: isMe,
+      isRemote: !isMe,
+      remotePeerId: pInfo.id,
+      playerIndex: 0,
+      startX: lanes[idx % lanes.length],
+      color: pInfo.color,
+      character: pInfo.character,
+      upgrades: pInfo.upgrades,
+      specs
+    }));
+  });
+
+  const botColors = ['#007aff', '#34c759', '#af52de'];
+  const botVehicles = ['dirtbike', 'superbike', 'aero_glider'];
+  const botNames = ['บอทสายฟ้า', 'บอทนักบิด', 'บอทเทอร์โบ'];
+  for (let i = 0; i < diffCfg.botCount; i++) {
+    const bVehId = botVehicles[i % botVehicles.length];
+    const bVehMeta = VEHICLE_CATALOG.find(v => v.id === bVehId) || VEHICLE_CATALOG[0];
+    racers.push(new Racer({
+      id: `online_bot_${i}`,
+      name: isTh ? botNames[i] : `AI BOT 0${i + 1}`,
+      isPlayer: false,
+      startX: lanes[(roomData.players.length + i) % lanes.length],
+      color: botColors[i % botColors.length],
+      upgrades: { engine: 2, accel: 2, handling: 2, rack: 2 },
+      specs: {
+        vehicleType: bVehId,
+        canFly: !!bVehMeta.canFly,
+        skillCooldown: 8.5,
+        maxSpeedKmh: diffCfg.aiTopSpeedBase + i * 5,
+        accelRate: 25 * diffCfg.aiSpeedMult,
+        boostMult: 1.24,
+        turnSpeed: 2.3,
+        stackStability: 0.45,
+        maxCargo: 8
+      }
+    }));
+  }
+
+  setupPlayerHUDStatic();
+  triggerRaceCountdown();
+}
+
+function applyRemoteRacerState(peerId, st) {
+  if (GameState.screenMode !== 'race') return;
+  const r = racers.find(item => item.remotePeerId === peerId);
+  if (!r || !st) return;
+  r.x = st.x;
+  r.y = st.y;
+  r.z = st.z;
+  r.speed = st.speed || 0;
+  if (typeof st.cargo === 'number' && st.cargo !== r.cargo) {
+    r.cargo = st.cargo;
+    rebuildCargoMeshes(r.model.cargoAnchor, r.cargo);
+  }
+}
+
+function setupPlayerHUDStatic() {
+  const isTh = getLang() !== 'en';
+  const p1 = racers.find(r => r.isPlayer && r.playerIndex === 0);
+  if (p1) {
+    const badge = document.getElementById('p1-target-house');
+    badge.textContent = isTh ? p1.targetHouse.labelTh : p1.targetHouse.labelEn;
+    badge.className = `target-badge ${p1.targetHouse.badgeClass}`;
+    document.getElementById('p1-max-cargo').textContent = p1.specs.maxCargo;
+    document.getElementById('p1-skill-name').textContent = `⚡ ${p1.specs.skillName} [Q]`;
+    document.getElementById('p1-glide-wrap').classList.toggle('hidden', !p1.canFly);
+  }
+}
+
+function updateHUD() {
+  if (GameState.screenMode !== 'race') return;
+  const isTh = getLang() !== 'en';
+
+  const p1 = racers.find(r => r.isPlayer && r.playerIndex === 0);
+  if (p1) {
+    const kmh = Math.round(p1.speed * 3.2);
+    document.getElementById('p1-speed').textContent = kmh;
+    document.getElementById('p1-cargo').textContent = p1.cargo;
+    const pct = Math.min(100, Math.max(0, Math.round(((8 - p1.z) / (8 - currentWorld.finishZ)) * 100)));
+    document.getElementById('p1-dist').textContent = pct;
+    document.getElementById('p1-throttle-fill').style.width = `${Math.min(100, Math.round((kmh / p1.specs.maxSpeedKmh) * 100))}%`;
+
+    // Speed Lines FX เมื่อวิ่งเร็วจัดหรือติดเทอร์โบ
+    const speedLinesEl = document.getElementById('speed-lines-fx');
+    if (speedLinesEl) {
+      const isHighSpeed = kmh >= p1.specs.maxSpeedKmh * 0.94 || p1.boostTimer > 0 || p1.activeSkillMode === 'warp';
+      speedLinesEl.classList.toggle('hidden', !isHighSpeed);
     }
-  }
 
-  const jumpBtn = document.getElementById('touch-jump');
-  if (jumpBtn && prefix === 'p1') {
-    if (racer.isGliding) jumpBtn.classList.add('gliding-active');
-    else jumpBtn.classList.remove('gliding-active');
-  }
-
-  const skillNameEl = document.getElementById(`${prefix}-skill-name`);
-  const skillStatusEl = document.getElementById(`${prefix}-skill-status`);
-  const skillFillEl = document.getElementById(`${prefix}-skill-fill`);
-  if (skillNameEl && skillStatusEl && skillFillEl) {
-    skillNameEl.textContent = `⚡ ${racer.skillName} [Q]`;
-    if (racer.skillTimer <= 0) {
-      skillStatusEl.textContent = t('ready');
-      skillStatusEl.className = 'skill-ready';
-      skillFillEl.style.width = '100%';
-    } else {
-      skillStatusEl.textContent = `${racer.skillTimer.toFixed(1)}s`;
-      skillStatusEl.className = '';
-      const pctSkill = Math.max(0, Math.min(100, ((racer.skillCooldown - racer.skillTimer) / racer.skillCooldown) * 100));
-      skillFillEl.style.width = `${pctSkill}%`;
+    // Rank Badge
+    const sorted = [...racers].sort((a, b) => a.z - b.z);
+    const rank = sorted.indexOf(p1) + 1;
+    const rankEl = document.getElementById('hud-rank-badge');
+    if (rankEl) {
+      rankEl.textContent = isTh ? `อันดับ #${rank}/${racers.length}` : `RANK #${rank}/${racers.length}`;
     }
+
+    // Combo Badge
+    const comboEl = document.getElementById('hud-combo-badge');
+    if (comboEl) {
+      if (pickupComboCount >= 2 && pickupComboTimer > 0) {
+        comboEl.classList.remove('hidden');
+        comboEl.textContent = `🔥 COMBO x${pickupComboCount}`;
+      } else {
+        comboEl.classList.add('hidden');
+      }
+    }
+
+    // Minimap Dots
+    const dotsBox = document.getElementById('minimap-dots');
+    if (dotsBox && currentWorld) {
+      dotsBox.innerHTML = '';
+      racers.forEach(r => {
+        const rPct = Math.min(100, Math.max(0, ((8 - r.z) / (8 - currentWorld.finishZ)) * 100));
+        const dot = document.createElement('div');
+        dot.className = `minimap-dot ${r === p1 ? 'player' : ''}`;
+        dot.style.left = `${rPct}%`;
+        if (r !== p1) dot.style.background = '#38bdf8';
+        dotsBox.appendChild(dot);
+      });
+    }
+
+    if (p1.canFly) {
+      const gPct = Math.round((p1.glideFuel / p1.maxGlideTime) * 100);
+      document.getElementById('p1-glide-fill').style.width = `${gPct}%`;
+      document.getElementById('p1-glide-status').textContent = `${p1.glideFuel.toFixed(1)}s`;
+      const jumpBtn = document.getElementById('touch-jump');
+      if (jumpBtn) jumpBtn.classList.toggle('gliding-active', p1.isGliding);
+    }
+
+    const skillFill = document.getElementById('p1-skill-fill');
+    const skillStatus = document.getElementById('p1-skill-status');
+    if (p1.skillTimer <= 0) {
+      skillFill.style.width = '100%';
+      skillStatus.textContent = t('ready');
+      skillStatus.className = 'skill-ready';
+    } else {
+      const readyPct = Math.round(((p1.skillCooldown - p1.skillTimer) / p1.skillCooldown) * 100);
+      skillFill.style.width = `${readyPct}%`;
+      skillStatus.textContent = `${p1.skillTimer.toFixed(1)}s`;
+      skillStatus.className = '';
+    }
+
+    renderItemSlots('p1-items', p1.items);
+    updateLockReticle('lock-reticle-p1', p1, cameraP1, 0, window.innerWidth);
+    MobilePadManager.updateActionSlotsHUD(p1);
   }
+}
 
-  document.getElementById(`${prefix}-cargo`).textContent = racer.cargoCount;
-  document.getElementById(`${prefix}-max-cargo`).textContent = racer.maxCargo;
-
-  const progress = Math.max(0, Math.min(100, Math.round(((5 - racer.z) / (5 - currentWorld.finishZ)) * 100)));
-  document.getElementById(`${prefix}-dist`).textContent = progress;
-
-  const badge = document.getElementById(`${prefix}-target-house`);
-  badge.textContent = getLang() !== 'en' ? racer.targetHouse.labelTh : racer.targetHouse.labelEn;
-  badge.className = `target-badge ${racer.targetHouse.badgeClass}`;
-
-  const slotEls = document.getElementById(`${prefix}-items`).children;
+function renderItemSlots(containerId, items) {
+  const box = document.getElementById(containerId);
+  box.innerHTML = '';
   for (let i = 0; i < 3; i++) {
-    const item = racer.items[i];
-    slotEls[i].textContent = item ? item.icon : (i + 1);
-    slotEls[i].className = item ? (i === 0 ? 'slot active' : 'slot') : 'slot empty';
+    const slot = document.createElement('div');
+    if (items[i]) {
+      slot.className = 'slot active';
+      slot.textContent = items[i].icon;
+    } else {
+      slot.className = 'slot empty';
+      slot.textContent = i + 1;
+    }
+    box.appendChild(slot);
   }
 }
 
-function updateLockReticle(racer, camera, elId, viewportX, viewportW) {
+function updateLockReticle(elId, racer, cam, viewX, viewW) {
   const el = document.getElementById(elId);
-  if (GameState.screenMode !== 'race' || !racer || !racer.lockedTarget || racer.finished) {
+  if (!racer || racer.finished || racer.deadTimer > 0) {
     el.style.display = 'none';
     return;
   }
-  const pos = new THREE.Vector3(racer.lockedTarget.x, racer.lockedTarget.y + 1.4, racer.lockedTarget.z);
-  pos.project(camera);
+
+  const hasAttackItem = racer.items.some(it => it.isAttack);
+  if (!hasAttackItem) {
+    racer.lockedTarget = null;
+    el.style.display = 'none';
+    return;
+  }
+
+  const target = findBestTargetFor(racer);
+  racer.lockedTarget = target;
+  if (!target) {
+    el.style.display = 'none';
+    return;
+  }
+
+  const pos = new THREE.Vector3(target.x, target.y + 1.4, target.z);
+  pos.project(cam);
+
   if (pos.z > 1) {
     el.style.display = 'none';
     return;
   }
-  el.style.left = `${viewportX + ((pos.x + 1) / 2) * viewportW}px`;
-  el.style.top = `${((-pos.y + 1) / 2) * window.innerHeight}px`;
+
+  const screenX = viewX + (pos.x * 0.5 + 0.5) * viewW;
+  const screenY = (-pos.y * 0.5 + 0.5) * window.innerHeight;
   el.style.display = 'flex';
+  el.style.left = `${screenX}px`;
+  el.style.top = `${screenY}px`;
+}
+
+function showStageResultModal() {
+  if (GameState.screenMode === 'result') return;
+  GameState.screenMode = 'result';
+  MobilePadManager.syncVisibility();
+  document.getElementById('speed-lines-fx')?.classList.add('hidden');
+  document.getElementById('hud-layer').classList.add('hidden');
+  document.getElementById('result-overlay').classList.remove('hidden');
+
+  const isTh = getLang() !== 'en';
+  const p1 = racers.find(r => r.isPlayer && r.playerIndex === 0);
+  const titleEl = document.getElementById('result-title');
+  const detailsEl = document.getElementById('result-details');
+
+  if (p1.deliveredCorrectly) {
+    titleEl.textContent = isTh
+      ? `🎉 ส่งสำเร็จที่ ${p1.targetHouse.labelTh}!`
+      : `🎉 DELIVERED TO ${p1.targetHouse.labelEn}!`;
+  } else {
+    titleEl.textContent = isTh
+      ? `❌ ส่งผิดหลัง! (เป้าหมายคือ ${p1.targetHouse.labelTh})`
+      : `❌ WRONG HOUSE! (TARGET: ${p1.targetHouse.labelEn})`;
+  }
+
+  detailsEl.innerHTML = `
+    <div>${isTh ? 'อันดับที่เข้าเส้นชัย' : 'Finish Rank'}: <b>#${p1.finishOrder}</b></div>
+    <div>${isTh ? 'พัสดุที่เหลือรอด' : 'Parcels Surviving'}: <b>${p1.cargo} ${isTh ? 'กล่อง' : 'boxes'}</b></div>
+    <div>${isTh ? 'เงินรางวัลที่ได้รับ' : 'Cash Earned'}: <b style="color:#facc15">+$${p1.rewardEarned}</b></div>
+  `;
 }
 
 // ==========================================
-// Main Render Loop
+// Input Handling
+// ==========================================
+function setupInputs() {
+  window.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (GameState.screenMode !== 'race' || raceCountdownTimer > 0) return;
+
+    const p1 = racers.find(r => r.isPlayer && r.playerIndex === 0);
+    if (!p1) return;
+
+    if (e.code === 'Space' && !e.repeat) {
+      e.preventDefault();
+      p1.jump(true);
+    }
+    if (e.code === 'KeyE' && !e.repeat) p1.useItem();
+    if (e.code === 'KeyQ' && !e.repeat) p1.activateSkill();
+    if (e.code === 'Escape') returnToMainMenu();
+  });
+
+  window.addEventListener('keyup', e => {
+    keys[e.code] = false;
+    if (e.code === 'Space') {
+      const p1 = racers.find(r => r.isPlayer && r.playerIndex === 0);
+      if (p1) p1.releaseJumpHold();
+    }
+  });
+
+  const bindTap = (id, onDown, onUp = null) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('touchstart', e => {
+      e.preventDefault();
+      el.classList.add('pressed');
+      if (raceCountdownTimer <= 0) onDown();
+    }, { passive: false });
+    el.addEventListener('touchend', e => {
+      e.preventDefault();
+      el.classList.remove('pressed');
+      if (onUp) onUp();
+    }, { passive: false });
+    el.addEventListener('mousedown', e => {
+      e.preventDefault();
+      el.classList.add('pressed');
+      if (raceCountdownTimer <= 0) onDown();
+    });
+    el.addEventListener('mouseup', () => {
+      el.classList.remove('pressed');
+      if (onUp) onUp();
+    });
+    el.addEventListener('mouseleave', () => {
+      el.classList.remove('pressed');
+      if (onUp) onUp();
+    });
+  };
+
+  bindTap(
+    'touch-jump',
+    () => {
+      const p1 = racers.find(r => r.isPlayer && r.playerIndex === 0);
+      if (p1) p1.jump(true);
+    },
+    () => {
+      const p1 = racers.find(r => r.isPlayer && r.playerIndex === 0);
+      if (p1) p1.releaseJumpHold();
+    }
+  );
+  bindTap('touch-item', () => {
+    const p1 = racers.find(r => r.isPlayer && r.playerIndex === 0);
+    if (p1) p1.useItem();
+  });
+  bindTap('touch-skill', () => {
+    const p1 = racers.find(r => r.isPlayer && r.playerIndex === 0);
+    if (p1) p1.activateSkill();
+  });
+}
+
+// ==========================================
+// Main Animation Loop
 // ==========================================
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  if (pickupComboTimer > 0) {
+    pickupComboTimer -= dt;
+    if (pickupComboTimer <= 0) pickupComboCount = 0;
+  }
 
   if (GameState.screenMode === 'garage') {
     return;
   }
 
   if (GameState.screenMode === 'menu') {
+    renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    renderer.setScissor(0, 0, window.innerWidth, window.innerHeight);
+
     if (previewWorld) {
-      previewCamZ -= dt * 26;
-      if (previewCamZ < previewWorld.finishZ + 40) previewCamZ = -12;
-
-      const t = now / 1000;
-      if (previewWorld.liquidPlane) {
-        previewWorld.liquidPlane.position.y = -10.5 + Math.sin(t * 2.5) * 0.18;
+      previewCamZ -= dt * 18;
+      if (previewCamZ < previewWorld.finishZ + 25) previewCamZ = 0;
+      cameraMenu.position.set(Math.sin(now * 0.0005) * 8, 8.5, previewCamZ + 14);
+      cameraMenu.lookAt(0, 1.5, previewCamZ - 18);
+      if (previewWorld.rotors) {
+        previewWorld.rotors.forEach(r => { r.rotation.z += dt * 1.4; });
       }
-      previewWorld.platforms.forEach(p => {
-        if (p.movingAmp > 0) {
-          p.x = p.baseX + Math.sin(t * p.movingSpeed + p.phase) * p.movingAmp;
-          p.mesh.position.x = p.x;
-        }
-      });
-      previewWorld.obstacles.forEach(obs => {
-        if (obs.type === 'boulder') {
-          obs.mesh.position.x = obs.baseX + Math.sin(t * 2.1 + obs.phase) * 6.5;
-          obs.mesh.rotation.z -= dt * 3.5;
-        } else if (obs.type === 'hammer') {
-          obs.arm.rotation.y += dt * 2.4;
-        } else if (obs.type === 'pendulum' && obs.pivot) {
-          obs.pivot.rotation.z = Math.sin(t * 2.6 + obs.phase) * 0.72;
-        }
-      });
-      previewWorld.cargoPickups.forEach(c => { c.mesh.rotation.y += dt * 2.2; });
-      previewWorld.itemBoxes.forEach(b => { b.mesh.rotation.y += dt * 3.0; });
-
-      let groundY = 0;
-      let roadX = 0;
-      for (const p of previewWorld.platforms) {
-        if (previewCamZ >= p.zEnd && previewCamZ <= p.zStart) {
-          const ratio = (p.zStart - previewCamZ) / Math.max(0.001, p.zStart - p.zEnd);
-          groundY = p.yStart + (p.yEnd - p.yStart) * ratio;
-          roadX = p.movingAmp > 0 ? p.x : (p.xStart + (p.xEnd - p.xStart) * ratio);
-          break;
-        }
-      }
-      cameraMenu.position.set(roadX + Math.sin(t * 0.45) * 4.5, groundY + 9.5, previewCamZ + 16);
-      cameraMenu.lookAt(roadX, groundY + 1.5, previewCamZ - 26);
-    } else {
-      cameraMenu.position.set(4.2, 2.2, 4.8);
-      cameraMenu.lookAt(0.3, 1.0, 0);
-      if (menuScooter) {
-        if (!menuIsDragging) {
-          menuTurntableRotY += dt * 0.45;
-        }
-        menuScooter.root.rotation.y = menuTurntableRotY;
-        menuScooter.scarf.rotation.y = Math.sin(now * 0.008) * 0.25;
-      }
+      renderer.render(scene, cameraMenu);
+      return;
     }
-    renderer.setViewport(0, 0, w, h);
-    renderer.setScissor(0, 0, w, h);
+
+    if (menuScooter) {
+      if (!menuIsDragging) {
+        menuTurntableRotY += dt * 0.32;
+      }
+      menuScooter.root.rotation.y = menuTurntableRotY;
+    }
+    cameraMenu.position.set(4.2, 2.2, 4.8);
+    cameraMenu.lookAt(0.3, 1.0, 0);
     renderer.render(scene, cameraMenu);
     return;
   }
 
-  if (GameState.screenMode !== 'race' || !currentWorld) return;
+  if (!currentWorld) return;
 
-  racers.forEach(r => updateRacer(r, dt));
-  updateWorldAndProjectiles(dt, now / 1000);
-
-  const p1 = racers[0];
-  const useFov = GameState.save.settings.dynamicFov;
-
-  if (GameState.playMode === 'online' && p1) {
-    NetLobby.sendLocalState({
-      x: p1.x, y: p1.y, z: p1.z, speed: p1.speed,
-      cargoCount: p1.cargoCount, finished: p1.finished,
-      finishRank: p1.finishRank, earnedMoney: p1.earnedMoney,
-      rotZ: p1.model.root.rotation.z, rotX: p1.model.root.rotation.x
-    });
+  // Countdown 3-2-1-GO Handler
+  if (raceCountdownTimer > 0) {
+    raceCountdownTimer -= dt;
+    const cdEl = document.getElementById('countdown-banner');
+    const secLeft = Math.ceil(raceCountdownTimer);
+    if (secLeft !== lastCountdownInt && secLeft > 0) {
+      lastCountdownInt = secLeft;
+      SoundFX.countdown(false);
+      if (cdEl) cdEl.textContent = String(secLeft);
+    } else if (raceCountdownTimer <= 0.45 && lastCountdownInt !== 0) {
+      lastCountdownInt = 0;
+      SoundFX.countdown(true);
+      if (cdEl) cdEl.textContent = getLang() !== 'en' ? 'ซิ่งเลย! 🚀' : 'GO! 🚀';
+    }
+    if (raceCountdownTimer <= 0 && cdEl) {
+      cdEl.classList.add('hidden');
+    }
   }
 
-  updatePlayerHUD(p1, 'p1');
-  MobilePadManager.updateActionSlotsHUD(p1);
-  cameraP1.aspect = w / h;
-  cameraP1.fov = useFov ? 62 + Math.min(18, p1.speed * 0.32) : 62;
-  cameraP1.updateProjectionMatrix();
-  cameraP1.position.lerp(new THREE.Vector3(p1.x * 0.75, p1.y + 6.2, p1.z + 11.5), 0.14);
-  cameraP1.lookAt(p1.x, p1.y + 1.4, p1.z - 8);
+  const tSec = now * 0.001;
+  currentWorld.platforms.forEach(p => {
+    if (p.movingAmp > 0) {
+      const prevX = p.x;
+      p.x = p.baseX + Math.sin(tSec * p.movingSpeed + p.phase) * p.movingAmp;
+      p.deltaX = p.x - prevX;
+      p.mesh.position.x = p.x;
+    }
+  });
 
-  renderer.setViewport(0, 0, w, h);
-  renderer.setScissor(0, 0, w, h);
-  renderer.render(scene, cameraP1);
-  updateLockReticle(p1, cameraP1, 'lock-reticle-p1', 0, w);
+  if (currentWorld.rotors) {
+    currentWorld.rotors.forEach(r => { r.rotation.z += dt * 1.5; });
+  }
+
+  currentWorld.windZones.forEach(wz => {
+    if (wz.blade) wz.blade.rotation.x += dt * 18;
+  });
+
+  currentWorld.obstacles.forEach(obs => {
+    if (obs.type === 'boulder') {
+      const spd = 2.6 * (obs.speedMult || 1);
+      obs.mesh.position.x = obs.baseX + Math.sin(tSec * spd + obs.phase) * 3.8;
+      obs.mesh.rotation.z -= dt * 4 * (obs.speedMult || 1);
+    } else if (obs.type === 'sweeper') {
+      obs.mesh.rotation.y = tSec * 2.4 * (obs.speedMult || 1) + obs.phase;
+    } else if (obs.type === 'hammer') {
+      obs.mesh.rotation.y += dt * 3.2;
+    } else if (obs.type === 'pendulum' && obs.pivot) {
+      obs.pivot.rotation.z = Math.sin(tSec * 2.5 * (obs.speedMult || 1) + obs.phase) * 0.85;
+    }
+  });
+
+  currentWorld.cargoPickups.forEach(cp => {
+    if (cp.active) {
+      cp.mesh.rotation.y += dt * 2.2;
+      cp.mesh.position.y = cp.baseY + Math.sin(tSec * 4 + cp.mesh.position.z) * 0.14;
+    } else {
+      cp.respawnTimer -= dt;
+      if (cp.respawnTimer <= 0) {
+        cp.active = true;
+        cp.mesh.visible = true;
+      }
+    }
+  });
+
+  currentWorld.itemBoxes.forEach(ib => {
+    if (ib.active) {
+      ib.mesh.rotation.x += dt * 1.8;
+      ib.mesh.rotation.y += dt * 2.5;
+      ib.mesh.position.y = ib.baseY + Math.cos(tSec * 4 + ib.mesh.position.z) * 0.14;
+    } else {
+      ib.respawnTimer -= dt;
+      if (ib.respawnTimer <= 0) {
+        ib.active = true;
+        ib.mesh.visible = true;
+      }
+    }
+  });
+
+  // อัปเดตผู้เล่นเมื่อหมดเวลา 3-2-1 แล้วเท่านั้น
+  if (raceCountdownTimer <= 0) {
+    racers.forEach(r => r.update(dt));
+  }
+
+  if (GameState.playMode === 'online') {
+    const me = racers.find(r => r.isPlayer && !r.isRemote);
+    if (me) {
+      NetLobby.sendLocalState({
+        x: me.x,
+        y: me.y,
+        z: me.z,
+        speed: me.speed,
+        cargo: me.cargo
+      });
+    }
+  }
+
+  updateProjectilesAndFX(dt);
+  updateHUD();
+
+  const p1 = racers.find(r => r.isPlayer && r.playerIndex === 0);
+  const useDynFov = GameState.save.settings.dynamicFov;
+
+  let shakeX = 0, shakeY = 0;
+  if (cameraShakeTimer > 0) {
+    cameraShakeTimer -= dt;
+    shakeX = (Math.random() - 0.5) * cameraShakeIntensity;
+    shakeY = (Math.random() - 0.5) * cameraShakeIntensity;
+    if (cameraShakeTimer <= 0) cameraShakeIntensity = 0;
+  }
+
+  if (p1) {
+    const targetFov1 = useDynFov ? (62 + (p1.speed / 45) * 14 + (p1.isGliding ? 5 : 0)) : 62;
+    cameraP1.fov += (targetFov1 - cameraP1.fov) * Math.min(1, dt * 8);
+    cameraP1.aspect = window.innerWidth / window.innerHeight;
+    cameraP1.updateProjectionMatrix();
+
+    cameraP1.position.x += (p1.x * 0.65 - cameraP1.position.x) * Math.min(1, dt * 7);
+    cameraP1.position.y += (p1.y + (p1.isGliding ? 6.4 : 5.4) - cameraP1.position.y) * Math.min(1, dt * 6);
+    cameraP1.position.z = p1.z + (p1.isGliding ? 11.2 : 9.6);
+    cameraP1.position.x += shakeX;
+    cameraP1.position.y += shakeY;
+    cameraP1.lookAt(p1.x * 0.5, p1.y + 1.3, p1.z - 12);
+
+    renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    renderer.setScissor(0, 0, window.innerWidth, window.innerHeight);
+    renderer.render(scene, cameraP1);
+  }
 }
 
-// ==========================================
-// UI Event Bindings
-// ==========================================
 window.addEventListener('DOMContentLoaded', () => {
   initThree();
   MobilePadManager.init();
-  applyLanguageUI();
-  updateMoneyDisplays();
-
-  const navItems = document.querySelectorAll('.nav-item');
-  const panelPlay = document.getElementById('panel-play');
-  const panelMultiplayer = document.getElementById('panel-multiplayer');
-  const panelOptions = document.getElementById('panel-options');
-  let activeMenuKey = null;
-
-  function closeAllMenuPanels() {
-    activeMenuKey = null;
-    navItems.forEach(n => n.classList.remove('active'));
-    panelPlay.classList.add('hidden');
-    panelMultiplayer.classList.add('hidden');
-    panelOptions.classList.add('hidden');
-    restoreMenuShowroom();
-  }
-
-  navItems.forEach(item => {
-    item.addEventListener('click', () => {
-      const target = item.dataset.panel;
-
-      // ปุ่ม 03: เปิดหน้าโชว์รูมซื้อรถ 10 คัน + แต่งตัวละคร แยกออกไปอีกหน้าเต็มจอ!
-      if (target === 'garage') {
-        closeAllMenuPanels();
-        GarageSystem.open();
-        return;
-      }
-
-      if (activeMenuKey === target) {
-        closeAllMenuPanels();
-        return;
-      }
-
-      activeMenuKey = target;
-      navItems.forEach(n => n.classList.remove('active'));
-      item.classList.add('active');
-
-      panelPlay.classList.add('hidden');
-      panelMultiplayer.classList.add('hidden');
-      panelOptions.classList.add('hidden');
-
-      if (target === 'singleplayer') {
-        GameState.playMode = '1p';
-        panelPlay.classList.remove('hidden');
-        showLiveStagePreview(GameState.stageIndex);
-      } else if (target === 'multiplayer') {
-        GameState.playMode = 'online';
-        NetLobby.initDiscovery();
-        NetLobby.renderRoomList();
-        panelMultiplayer.classList.remove('hidden');
-        restoreMenuShowroom();
-      } else if (target === 'options') {
-        restoreMenuShowroom();
-        panelOptions.classList.remove('hidden');
-      }
-    });
-  });
-
-  document.querySelectorAll('.panel-close-btn').forEach(btn => {
-    btn.addEventListener('click', closeAllMenuPanels);
-  });
-
-  // Dedicated Garage Page Navigation & Sub-Tabs
-  document.getElementById('btn-garage-back').addEventListener('click', () => {
-    GarageSystem.close();
-  });
-
-  const switchGarageTab = (tabKey) => {
-    ['vehicles', 'character', 'upgrades'].forEach(k => {
-      document.getElementById(`garage-tab-${k}`).classList.toggle('active', k === tabKey);
-      document.getElementById(`garage-view-${k}`).classList.toggle('hidden', k !== tabKey);
-    });
-    GarageSystem.renderAll();
-  };
-
-  document.getElementById('garage-tab-vehicles').addEventListener('click', () => switchGarageTab('vehicles'));
-  document.getElementById('garage-tab-character').addEventListener('click', () => switchGarageTab('character'));
-  document.getElementById('garage-tab-upgrades').addEventListener('click', () => switchGarageTab('upgrades'));
-
-  // Multiplayer Lobby UI Bindings
-  let mpSelectedStage = 0;
-  document.querySelectorAll('.mp-track-card').forEach(card => {
-    card.addEventListener('click', () => {
-      document.querySelectorAll('.mp-track-card').forEach(c => c.classList.remove('active'));
-      card.classList.add('active');
-      mpSelectedStage = parseInt(card.dataset.stage, 10);
-      showLiveStagePreview(mpSelectedStage);
-    });
-  });
-
-  document.getElementById('mp-tab-browse').addEventListener('click', () => {
-    document.getElementById('mp-tab-browse').classList.add('active');
-    document.getElementById('mp-tab-create').classList.remove('active');
-    document.getElementById('mp-view-browse').classList.remove('hidden');
-    document.getElementById('mp-view-create').classList.add('hidden');
-    document.getElementById('mp-view-lobby').classList.add('hidden');
-    NetLobby.renderRoomList();
-  });
-
-  document.getElementById('mp-tab-create').addEventListener('click', () => {
-    document.getElementById('mp-tab-create').classList.add('active');
-    document.getElementById('mp-tab-browse').classList.remove('active');
-    document.getElementById('mp-view-create').classList.remove('hidden');
-    document.getElementById('mp-view-browse').classList.add('hidden');
-    document.getElementById('mp-view-lobby').classList.add('hidden');
-    showLiveStagePreview(mpSelectedStage);
-  });
-
-  document.getElementById('btn-mp-refresh').addEventListener('click', () => {
-    if (NetLobby.bc) NetLobby.bc.postMessage({ type: 'WHO_IS_THERE' });
-    NetLobby.renderRoomList();
-  });
-
-  document.getElementById('btn-mp-create-confirm').addEventListener('click', () => {
-    SoundFX.init();
-    NetLobby.createRoom({
-      name: document.getElementById('mp-create-name').value,
-      password: document.getElementById('mp-create-pass').value,
-      stageIndex: mpSelectedStage,
-      difficulty: document.getElementById('mp-create-diff')?.value || 'normal'
-    });
-  });
-
-  document.getElementById('btn-mp-direct-join').addEventListener('click', () => {
-    SoundFX.init();
-    NetLobby.joinRoom(
-      document.getElementById('mp-join-code-input').value,
-      document.getElementById('mp-join-pass-input').value
-    );
-  });
-
-  document.getElementById('btn-copy-room-id').addEventListener('click', () => {
-    const code = document.getElementById('lobby-room-id').textContent;
-    navigator.clipboard?.writeText(code);
-    const btn = document.getElementById('btn-copy-room-id');
-    btn.textContent = t('btn_copied');
-    setTimeout(() => (btn.textContent = t('btn_copy')), 1500);
-  });
-
-  document.getElementById('btn-lobby-leave').addEventListener('click', () => {
-    NetLobby.leaveRoom();
-  });
-
-  document.getElementById('btn-lobby-start').addEventListener('click', () => {
-    NetLobby.hostStartRace();
-  });
-
-  // Track & Difficulty Cards
-  document.querySelectorAll('#panel-play .track-card').forEach(card => {
-    card.addEventListener('click', () => {
-      document.querySelectorAll('#panel-play .track-card').forEach(c => c.classList.remove('active'));
-      card.classList.add('active');
-      GameState.stageIndex = parseInt(card.dataset.stage, 10);
-      showLiveStagePreview(GameState.stageIndex);
-    });
-  });
-
-  document.querySelectorAll('.diff-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      GameState.difficulty = btn.dataset.diff;
-    });
-  });
-
-  // Launch & Return Buttons
-  document.getElementById('btn-launch-race').addEventListener('click', () => {
-    SoundFX.init();
-    startStage(GameState.stageIndex);
-  });
-
-  document.getElementById('btn-pause-hud').addEventListener('click', returnToMainMenu);
-  document.getElementById('btn-result-menu').addEventListener('click', returnToMainMenu);
-  document.getElementById('btn-next-stage').addEventListener('click', () => {
-    startStage((GameState.stageIndex + 1) % STAGE_CONFIGS.length);
-  });
-
-  // Vehicle Paint Color Swatches
-  document.querySelectorAll('#garage-view-upgrades .swatch').forEach(sw => {
-    sw.addEventListener('click', () => {
-      GameState.save.color = sw.dataset.color;
-      writeSaveData();
-      SoundFX.pickup();
-      GarageSystem.rebuildPreviewModel();
-      rebuildMenuScooter();
-    });
-  });
-
-  // Options Controls Sync
-  const optLanguage = document.getElementById('opt-language');
-  const optTouchMode = document.getElementById('opt-touch-mode');
-  const optQuality = document.getElementById('opt-quality');
-  const optShadows = document.getElementById('opt-shadows');
-  const optFog = document.getElementById('opt-fog');
-  const optFov = document.getElementById('opt-fov');
-  const optSound = document.getElementById('opt-sound');
-
-  if (optLanguage) {
-    optLanguage.value = GameState.save.settings.language || 'th';
-    optLanguage.addEventListener('change', () => {
-      GameState.save.settings.language = optLanguage.value;
-      writeSaveData();
-      applyLanguageUI();
-    });
-  }
-  if (optTouchMode) {
-    optTouchMode.value = GameState.save.settings.touchMode || 'auto';
-    optTouchMode.addEventListener('change', () => {
-      GameState.save.settings.touchMode = optTouchMode.value;
-      writeSaveData();
-      MobilePadManager.syncVisibility();
-    });
-  }
-
-  optQuality.value = GameState.save.settings.quality;
-  optShadows.checked = GameState.save.settings.shadows;
-  optFog.checked = GameState.save.settings.fog;
-  optFov.checked = GameState.save.settings.dynamicFov;
-  optSound.checked = GameState.save.settings.sound;
-
-  optQuality.addEventListener('change', () => {
-    GameState.save.settings.quality = optQuality.value;
-    writeSaveData();
-    applyGraphicsSettings();
-  });
-  optShadows.addEventListener('change', () => {
-    GameState.save.settings.shadows = optShadows.checked;
-    writeSaveData();
-    applyGraphicsSettings();
-  });
-  optFog.addEventListener('change', () => {
-    GameState.save.settings.fog = optFog.checked;
-    writeSaveData();
-    applyGraphicsSettings();
-  });
-  optFov.addEventListener('change', () => {
-    GameState.save.settings.dynamicFov = optFov.checked;
-    writeSaveData();
-  });
-  optSound.addEventListener('change', () => {
-    GameState.save.settings.sound = optSound.checked;
-    writeSaveData();
-  });
-
-  // Keyboard Controls (Hold Space on 2nd jump to fly/glide for 3s)
-  window.addEventListener('keydown', e => {
-    const isRepeat = !!keys[e.code];
-    keys[e.code] = true;
-    if (e.code === 'Escape' && GameState.screenMode === 'race') {
-      returnToMainMenu();
-      return;
-    }
-    if (GameState.screenMode !== 'race') return;
-
-    if (e.code === 'Space') {
-      e.preventDefault();
-      if (!isRepeat && racers[0]) {
-        racers[0].jumpHeld = true;
-        triggerJump(racers[0]);
-      }
-    }
-    if (e.code === 'KeyQ' || e.code === 'ShiftLeft') {
-      if (!isRepeat && racers[0]) triggerVehicleSkill(racers[0]);
-    }
-    if (e.code === 'KeyE' || e.code === 'KeyF') {
-      if (!isRepeat && racers[0]) useRacerItem(racers[0]);
-    }
-  });
-
-  window.addEventListener('keyup', e => {
-    keys[e.code] = false;
-    if (e.code === 'Space' && racers[0]) {
-      racers[0].jumpHeld = false;
-      racers[0].isGliding = false;
-    }
-  });
-
-  // Mobile Right Action Buttons (Hold Jump button on 2nd jump to fly/glide for 3s!)
-  const jumpEl = document.getElementById('touch-jump');
-  if (jumpEl) {
-    const startJumpHold = e => {
-      e.preventDefault();
-      jumpEl.classList.add('pressed');
-      touchState.jumpHeld = true;
-      if (racers[0]) {
-        racers[0].jumpHeld = true;
-        triggerJump(racers[0]);
-      }
-    };
-    const endJumpHold = e => {
-      e.preventDefault();
-      jumpEl.classList.remove('pressed');
-      touchState.jumpHeld = false;
-      if (racers[0]) {
-        racers[0].jumpHeld = false;
-        racers[0].isGliding = false;
-      }
-    };
-    jumpEl.addEventListener('touchstart', startJumpHold, { passive: false });
-    jumpEl.addEventListener('touchend', endJumpHold);
-    jumpEl.addEventListener('touchcancel', endJumpHold);
-    jumpEl.addEventListener('mousedown', startJumpHold);
-    jumpEl.addEventListener('mouseup', endJumpHold);
-    jumpEl.addEventListener('mouseleave', endJumpHold);
-  }
-
-  const bindActionTap = (id, fn) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const trigger = e => {
-      e.preventDefault();
-      el.classList.add('pressed');
-      fn();
-    };
-    const release = e => {
-      e.preventDefault();
-      el.classList.remove('pressed');
-    };
-    el.addEventListener('touchstart', trigger, { passive: false });
-    el.addEventListener('touchend', release);
-    el.addEventListener('touchcancel', release);
-    el.addEventListener('mousedown', trigger);
-    el.addEventListener('mouseup', release);
-  };
-
-  bindActionTap('touch-skill', () => { if (racers[0]) triggerVehicleSkill(racers[0]); });
-  bindActionTap('touch-item', () => { if (racers[0]) useRacerItem(racers[0]); });
-
+  setupMenuUI();
+  setupInputs();
   requestAnimationFrame(animate);
 });

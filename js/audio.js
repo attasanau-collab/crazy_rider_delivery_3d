@@ -76,6 +76,14 @@ const SoundFX = {
     this.playTone(180, 680, 0.26, 'sine', 0.2);
   },
 
+  countdown(finalGo = false) {
+    if (finalGo) {
+      this.playTone(880, 1320, 0.28, 'triangle', 0.22);
+    } else {
+      this.playTone(440, 440, 0.14, 'sine', 0.16);
+    }
+  },
+
   deliver(success = true) {
     if (success) {
       this.playTone(523.25, 659.25, 0.16, 'triangle', 0.18);

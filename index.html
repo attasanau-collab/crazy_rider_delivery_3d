@@ -112,15 +112,37 @@
     </div>
     <div id="toast-msg" class="toast hidden"></div>
 
-    <!-- Mobile Touch Controls (Customizable Free-Position Buttons) -->
+    <!-- Mobile Touch Controls (Left Analog Joystick + Right Jump & Skill Slots) -->
     <div id="mobile-controls" class="hidden">
-      <button id="touch-left" class="touch-btn custom-pad-btn" data-btn-key="left">◀</button>
-      <button id="touch-right" class="touch-btn custom-pad-btn" data-btn-key="right">▶</button>
-      <button id="touch-brake" class="touch-btn brake custom-pad-btn" data-btn-key="brake" data-i18n="pad_brake">เบรก</button>
-      <button id="touch-skill" class="touch-btn skill custom-pad-btn" data-btn-key="skill" data-i18n="pad_skill">สกิล</button>
-      <button id="touch-item" class="touch-btn item custom-pad-btn" data-btn-key="item" data-i18n="pad_item">ไอเทม</button>
-      <button id="touch-jump" class="touch-btn jump custom-pad-btn" data-btn-key="jump" data-i18n="pad_jump">โดด x2</button>
-      <button id="touch-gas" class="touch-btn gas custom-pad-btn" data-btn-key="gas" data-i18n="pad_gas">คันเร่ง</button>
+      <!-- Left Analog Joystick -->
+      <div id="touch-joystick" class="custom-pad-btn joystick-zone" data-btn-key="joystick">
+        <div class="joystick-base">
+          <div class="joystick-dir-hints">
+            <span class="dir-up">▲</span>
+            <span class="dir-down">▼</span>
+            <span class="dir-left">◀</span>
+            <span class="dir-right">▶</span>
+          </div>
+          <div id="joystick-knob" class="joystick-knob"></div>
+        </div>
+      </div>
+
+      <!-- Right Action Buttons: Jump + Skill Slot + Item Slot -->
+      <button id="touch-jump" class="touch-btn jump custom-pad-btn" data-btn-key="jump">
+        <span class="btn-icon">🦘</span>
+        <span class="btn-lbl" data-i18n="pad_jump">กระโดด</span>
+      </button>
+
+      <button id="touch-skill" class="touch-btn skill custom-pad-btn" data-btn-key="skill">
+        <div id="touch-skill-cd" class="skill-cd-overlay" style="height:0%"></div>
+        <span class="btn-icon">⚡</span>
+        <span id="touch-skill-lbl" class="btn-lbl" data-i18n="pad_skill">สกิล</span>
+      </button>
+
+      <button id="touch-item" class="touch-btn item custom-pad-btn" data-btn-key="item">
+        <span id="touch-item-icon" class="btn-icon">🎁</span>
+        <span class="btn-lbl" data-i18n="pad_item">ไอเทม</span>
+      </button>
     </div>
   </div>
 
@@ -129,13 +151,13 @@
     <div class="touch-editor-hud">
       <div class="touch-editor-bar">
         <div>
-          <strong data-i18n="editor_title">🎛️ โหมดจัดตำแหน่งปุ่มบนมือถือ</strong>
-          <small data-i18n="editor_sub">ลากปุ่มแต่ละปุ่มไปวางในตำแหน่งที่ถนัดมือ แล้วกดบันทึก</small>
+          <strong data-i18n="editor_title">🎛️ โหมดจัดตำแหน่งจอย & ปุ่มบนมือถือ</strong>
+          <small data-i18n="editor_sub">ลากจอยกลมและปุ่มสกิลไปวางในตำแหน่งที่ถนัดมือ แล้วกดบันทึก</small>
         </div>
         <div class="touch-editor-controls">
           <label class="scale-label">
             <span data-i18n="editor_scale">ขนาดปุ่ม:</span>
-            <input type="range" id="touch-scale-slider" min="0.7" max="1.5" step="0.05" value="1.0" />
+            <input type="range" id="touch-scale-slider" min="0.7" max="1.45" step="0.05" value="1.0" />
           </label>
           <button id="btn-touch-reset" class="sec-btn" data-i18n="btn_reset_pos">คืนค่าเริ่มต้น</button>
           <button id="btn-touch-save" class="pri-btn" data-i18n="btn_save_pos">บันทึกตำแหน่ง ✓</button>
@@ -180,7 +202,7 @@
       </nav>
 
       <div class="sidebar-footer">
-        <div class="key-hint" data-i18n="footer_ctrl"><b>ปุ่มบังคับ:</b> WASD • SPACE x2 (โดด) • <b>Q (สกิลรถ)</b> • E/F (ไอเทม)</div>
+        <div class="key-hint" data-i18n="footer_ctrl"><b>ปุ่มบังคับ:</b> WASD / จอยซ้าย • SPACE (โดด) • <b>Q (สกิลรถ)</b> • E/F (ไอเทม)</div>
         <div class="key-hint" data-i18n="footer_mp"><b>ออนไลน์:</b> สร้างห้องแชร์รหัสห้องให้เพื่อนเข้าเล่นด้วยกัน</div>
       </div>
     </aside>
@@ -188,7 +210,7 @@
     <!-- Context Drawer Panels (Slide-in alongside the live 3D scooter scene) -->
     <main class="drawer-area">
       <!-- Panel: Singleplayer Launch (5 Visual Stage Cards + Difficulty + AI Bots) -->
-      <section id="panel-play" class="glass-panel hidden" style="width: 640px;">
+      <section id="panel-play" class="glass-panel hidden">
         <div class="panel-header">
           <div class="panel-title-row">
             <h2 id="play-panel-title" data-i18n="sp_title">เล่นคนเดียว • เลือกด่าน & ความยาก</h2>
@@ -253,7 +275,7 @@
       </section>
 
       <!-- Panel: Online & LAN Multiplayer Room Lobby -->
-      <section id="panel-multiplayer" class="glass-panel hidden" style="width: 650px;">
+      <section id="panel-multiplayer" class="glass-panel hidden">
         <div class="panel-header">
           <div class="panel-title-row">
             <h2 data-i18n="mp_title">ห้องเล่นหลายคน (ออนไลน์ / LAN)</h2>
@@ -272,7 +294,7 @@
         <div id="mp-view-browse">
           <div class="mp-direct-join">
             <input type="text" id="mp-join-code-input" class="mp-input" data-i18n-placeholder="mp_code_ph" placeholder="กรอกรหัสห้อง (ROOM ID) หรือชื่อห้อง..." />
-            <input type="password" id="mp-join-pass-input" class="mp-input" style="max-width: 150px;" data-i18n-placeholder="mp_pass_ph" placeholder="รหัสผ่าน (ถ้ามี)" />
+            <input type="password" id="mp-join-pass-input" class="mp-input mp-pass-box" data-i18n-placeholder="mp_pass_ph" placeholder="รหัสผ่าน (ถ้ามี)" />
             <button id="btn-mp-direct-join" class="mp-action-btn" data-i18n="btn_join">เข้าร่วม</button>
           </div>
 
@@ -298,7 +320,7 @@
             </div>
             <div class="control-block">
               <label class="block-label" data-i18n="mp_bot_diff">ความยากบอท AI</label>
-              <select id="mp-create-diff" class="opt-select" style="width:100%; height:38px;">
+              <select id="mp-create-diff" class="opt-select" style="width:100%; height:36px;">
                 <option value="easy" data-i18n="diff_easy">ง่าย (EASY)</option>
                 <option value="normal" selected data-i18n="diff_normal">ปานกลาง</option>
                 <option value="hard" data-i18n="diff_hard">โหดนรก</option>
@@ -370,7 +392,7 @@
       </section>
 
       <!-- Panel: Garage & Vehicle Dealership -->
-      <section id="panel-garage" class="glass-panel hidden" style="width: 580px;">
+      <section id="panel-garage" class="glass-panel hidden">
         <div class="panel-header">
           <div class="panel-title-row">
             <h2 data-i18n="garage_title">โชว์รูม & อู่แต่งรถ • ซื้อรถ & อัปเกรด</h2>
@@ -386,7 +408,7 @@
 
         <!-- Tab 1: Vehicle Dealership -->
         <div id="garage-view-vehicles">
-          <div id="garage-vehicle-list" class="upgrade-stack" style="max-height: 310px; overflow-y: auto;"></div>
+          <div id="garage-vehicle-list" class="upgrade-stack panel-scroll-box"></div>
         </div>
 
         <!-- Tab 2: Paint & Part Upgrades -->
@@ -402,21 +424,21 @@
             <button class="swatch" data-color="#18181b" style="background:#18181b"></button>
           </div>
 
-          <div id="garage-upgrade-list" class="upgrade-stack"></div>
+          <div id="garage-upgrade-list" class="upgrade-stack panel-scroll-box"></div>
         </div>
       </section>
 
       <!-- Panel: Options & Graphics / Language / Mobile Settings -->
-      <section id="panel-options" class="glass-panel hidden" style="width: 560px;">
+      <section id="panel-options" class="glass-panel hidden">
         <div class="panel-header">
           <div class="panel-title-row">
             <h2 data-i18n="opt_title">ตั้งค่าระบบ กราฟิก และปุ่มควบคุม</h2>
             <button class="panel-close-btn" title="ปิดหน้าต่าง">✕</button>
           </div>
-          <p data-i18n="opt_sub">เปลี่ยนภาษา ปรับภาพกราฟิก 3D ขยายเต็มจอ และตั้งค่าตำแหน่งปุ่มบนมือถือ</p>
+          <p data-i18n="opt_sub">เปลี่ยนภาษา ปรับภาพกราฟิก 3D ขยายเต็มจอ และตั้งค่าตำแหน่งจอยบนมือถือ</p>
         </div>
 
-        <div class="option-grid" style="max-height: 360px; overflow-y: auto; padding-right: 4px;">
+        <div class="option-grid panel-scroll-box">
           <div class="option-row">
             <div>
               <strong data-i18n="opt_lang">ภาษา / LANGUAGE</strong>
@@ -438,8 +460,8 @@
 
           <div class="option-row">
             <div>
-              <strong data-i18n="opt_touch_cfg">ตั้งค่าปุ่มบังคับบนมือถือ (TOUCH LAYOUT)</strong>
-              <small data-i18n="opt_touch_cfg_sub">เปิด/ปิดปุ่มบนจอ และลากปรับตำแหน่งปุ่มได้เองอิสระ</small>
+              <strong data-i18n="opt_touch_cfg">ตั้งค่าจอย & ปุ่มบนมือถือ</strong>
+              <small data-i18n="opt_touch_cfg_sub">เปิด/ปิดจอยบนจอ และลากปรับตำแหน่งจอยกับปุ่มได้เองอิสระ</small>
             </div>
             <div style="display:flex; gap:6px; align-items:center;">
               <select id="opt-touch-mode" class="opt-select">

@@ -2,7 +2,7 @@
 // state.js - สถานะเกม ไรเดอร์ซิ่งสงครามส่งด่วน (รองรับภาษาไทย/อังกฤษ + ตั้งค่าปุ่มมือถือ)
 // ==========================================
 
-const STORAGE_KEY = 'crazy_rider_3d_save_v5';
+const STORAGE_KEY = 'crazy_rider_3d_save_v6_joy';
 
 const VEHICLE_CATALOG = [
   {
@@ -100,13 +100,10 @@ const VEHICLE_CATALOG = [
 const DEFAULT_TOUCH_LAYOUT = {
   scale: 1.0,
   buttons: {
-    left:  { leftPct: 3.5,  bottomPx: 145 },
-    right: { leftPct: 14.5, bottomPx: 145 },
-    brake: { leftPct: 8.5,  bottomPx: 72 },
-    skill: { leftPct: 72.0, bottomPx: 158 },
-    item:  { leftPct: 83.5, bottomPx: 158 },
-    jump:  { leftPct: 72.0, bottomPx: 76 },
-    gas:   { leftPct: 83.5, bottomPx: 76 }
+    joystick: { leftPct: 4.5,  bottomPx: 22 },
+    jump:     { leftPct: 82.0, bottomPx: 24 },
+    skill:    { leftPct: 70.0, bottomPx: 38 },
+    item:     { leftPct: 84.5, bottomPx: 118 }
   }
 };
 

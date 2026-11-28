@@ -13,7 +13,7 @@ let explosionParticles = [];
 let lastTime = performance.now();
 
 const keys = {};
-const touchState = { left: false, right: false, gas: false, brake: false };
+const touchState = { left: false, right: false, gas: false, brake: false, joyX: 0, joyY: 0 };
 
 const SABOTAGE_ITEMS = [
   { id: 'homing_ball', icon: '💣', nameKey: 'item_homing', isAttack: true },
@@ -914,8 +914,14 @@ function updateRacer(racer, dt) {
     if (GameState.playMode === 'online' || racer.id === 'p1') {
       if (keys['KeyW'] || keys['ArrowUp'] || touchState.gas) throttle = 1;
       if (keys['KeyS'] || keys['ArrowDown'] || touchState.brake) throttle = -0.6;
-      if (keys['KeyA'] || keys['ArrowLeft'] || touchState.left) steer -= 1;
-      if (keys['KeyD'] || keys['ArrowRight'] || touchState.right) steer += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) steer -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) steer += 1;
+      if (Math.abs(touchState.joyX) > 0.01) {
+        steer = Math.max(-1, Math.min(1, steer + touchState.joyX));
+      } else {
+        if (touchState.left) steer -= 1;
+        if (touchState.right) steer += 1;
+      }
     } else if (racer.id === 'never_used') {
       if (keys['KeyW'] || touchState.gas) throttle = 1;
       if (keys['KeyS']) throttle = -0.5;
@@ -1526,6 +1532,7 @@ function animate(now) {
 
   if (GameState.playMode === '1p' || GameState.playMode === 'online') {
     updatePlayerHUD(p1, 'p1');
+    MobilePadManager.updateActionSlotsHUD(p1);
     cameraP1.aspect = w / h;
     cameraP1.fov = useFov ? 62 + Math.min(18, p1.speed * 0.32) : 62;
     cameraP1.updateProjectionMatrix();
@@ -1854,30 +1861,29 @@ window.addEventListener('DOMContentLoaded', () => {
     keys[e.code] = false;
   });
 
-  // Mobile Touch Controls
-  const bindTouch = (id, key) => {
+  // Mobile Right Action Buttons (Jump, Skill Slot, Item Slot)
+  const bindActionTap = (id, fn) => {
     const el = document.getElementById(id);
     if (!el) return;
-    el.addEventListener('touchstart', e => { e.preventDefault(); touchState[key] = true; });
-    el.addEventListener('touchend', e => { e.preventDefault(); touchState[key] = false; });
+    const trigger = e => {
+      e.preventDefault();
+      el.classList.add('pressed');
+      fn();
+    };
+    const release = e => {
+      e.preventDefault();
+      el.classList.remove('pressed');
+    };
+    el.addEventListener('touchstart', trigger, { passive: false });
+    el.addEventListener('touchend', release);
+    el.addEventListener('touchcancel', release);
+    el.addEventListener('mousedown', trigger);
+    el.addEventListener('mouseup', release);
   };
-  bindTouch('touch-left', 'left');
-  bindTouch('touch-right', 'right');
-  bindTouch('touch-gas', 'gas');
-  bindTouch('touch-brake', 'brake');
 
-  document.getElementById('touch-jump').addEventListener('touchstart', e => {
-    e.preventDefault();
-    if (racers[0]) triggerJump(racers[0]);
-  });
-  document.getElementById('touch-skill')?.addEventListener('touchstart', e => {
-    e.preventDefault();
-    if (racers[0]) triggerVehicleSkill(racers[0]);
-  });
-  document.getElementById('touch-item').addEventListener('touchstart', e => {
-    e.preventDefault();
-    if (racers[0]) useRacerItem(racers[0]);
-  });
+  bindActionTap('touch-jump', () => { if (racers[0]) triggerJump(racers[0]); });
+  bindActionTap('touch-skill', () => { if (racers[0]) triggerVehicleSkill(racers[0]); });
+  bindActionTap('touch-item', () => { if (racers[0]) useRacerItem(racers[0]); });
 
   requestAnimationFrame(animate);
 });

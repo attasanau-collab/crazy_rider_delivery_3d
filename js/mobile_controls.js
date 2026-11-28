@@ -1,5 +1,5 @@
 // ==========================================
-// mobile_controls.js - ระบบขยายเต็มจอ ล็อคแนวนอน และปรับตำแหน่งปุ่มบนมือถือเองอิสระ
+// mobile_controls.js - จอยกลมอนาล็อกฝั่งซ้าย + ปุ่มกระโดด & ช่องสกิลฝั่งขวา + ระบบลากจัดตำแหน่งอิสระ
 // ==========================================
 
 const MobilePadManager = {
@@ -7,6 +7,7 @@ const MobilePadManager = {
   dragTarget: null,
   dragOffsetX: 0,
   dragOffsetY: 0,
+  joyTouchId: null,
 
   isMobileDevice() {
     return (
@@ -36,6 +37,7 @@ const MobilePadManager = {
     } else {
       pad.classList.add('hidden');
       editBtn?.classList.add('hidden');
+      this.resetJoystick();
     }
   },
 
@@ -52,6 +54,89 @@ const MobilePadManager = {
       btn.style.bottom = `${pos.bottomPx}px`;
       btn.style.transform = `scale(${scale})`;
     });
+  },
+
+  resetJoystick() {
+    this.joyTouchId = null;
+    if (typeof touchState !== 'undefined') {
+      touchState.joyX = 0;
+      touchState.joyY = 0;
+      touchState.left = false;
+      touchState.right = false;
+      touchState.gas = false;
+      touchState.brake = false;
+    }
+    const zone = document.getElementById('touch-joystick');
+    const knob = document.getElementById('joystick-knob');
+    zone?.classList.remove('active');
+    if (knob) knob.style.transform = 'translate(0px, 0px)';
+  },
+
+  updateJoystickFromPoint(clientX, clientY) {
+    const zone = document.getElementById('touch-joystick');
+    const knob = document.getElementById('joystick-knob');
+    if (!zone || !knob) return;
+
+    const rect = zone.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const maxRadius = rect.width * 0.36;
+
+    let dx = clientX - centerX;
+    let dy = clientY - centerY;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > maxRadius) {
+      dx = (dx / dist) * maxRadius;
+      dy = (dy / dist) * maxRadius;
+    }
+
+    const scale = (GameState.save.touchLayout && GameState.save.touchLayout.scale) || 1.0;
+    knob.style.transform = `translate(${dx / scale}px, ${dy / scale}px)`;
+
+    const normX = Math.max(-1, Math.min(1, dx / maxRadius));
+    const normY = Math.max(-1, Math.min(1, dy / maxRadius));
+
+    const dead = 0.16;
+    touchState.joyX = Math.abs(normX) > dead ? normX : 0;
+    touchState.joyY = Math.abs(normY) > dead ? normY : 0;
+
+    touchState.left = touchState.joyX < -dead;
+    touchState.right = touchState.joyX > dead;
+    // ดันจอยขึ้น หรือโยกซ้าย/ขวาเกิน 25% จะเร่งความเร็วให้อัตโนมัติ ขับด้วยนิ้วโป้งซ้ายนิ้วเดียวได้ลื่นๆ
+    touchState.gas = touchState.joyY < -0.22 || Math.abs(touchState.joyX) > 0.25;
+    touchState.brake = touchState.joyY > 0.45;
+  },
+
+  updateActionSlotsHUD(racer) {
+    if (!racer) return;
+    const skillBtn = document.getElementById('touch-skill');
+    const skillCdEl = document.getElementById('touch-skill-cd');
+    const skillLbl = document.getElementById('touch-skill-lbl');
+    if (skillBtn && skillCdEl && skillLbl) {
+      if (racer.skillTimer <= 0) {
+        skillCdEl.style.height = '0%';
+        skillBtn.classList.add('ready-glow');
+        skillLbl.textContent = t('pad_skill');
+      } else {
+        const pct = Math.min(100, Math.round((racer.skillTimer / racer.skillCooldown) * 100));
+        skillCdEl.style.height = `${pct}%`;
+        skillBtn.classList.remove('ready-glow');
+        skillLbl.textContent = `${racer.skillTimer.toFixed(1)}s`;
+      }
+    }
+
+    const itemIcon = document.getElementById('touch-item-icon');
+    const itemBtn = document.getElementById('touch-item');
+    if (itemIcon && itemBtn) {
+      if (racer.items && racer.items.length > 0) {
+        itemIcon.textContent = racer.items[0].icon;
+        itemBtn.style.opacity = '1';
+      } else {
+        itemIcon.textContent = '🎁';
+        itemBtn.style.opacity = '0.55';
+      }
+    }
   },
 
   async requestFullscreenAndLandscape() {
@@ -95,13 +180,26 @@ const MobilePadManager = {
     stage.innerHTML = '';
 
     const padDefs = [
-      { key: 'left',  label: '◀', cls: 'touch-btn' },
-      { key: 'right', label: '▶', cls: 'touch-btn' },
-      { key: 'brake', label: t('pad_brake'), cls: 'touch-btn brake' },
-      { key: 'skill', label: t('pad_skill'), cls: 'touch-btn skill' },
-      { key: 'item',  label: t('pad_item'),  cls: 'touch-btn item' },
-      { key: 'jump',  label: t('pad_jump'),  cls: 'touch-btn jump' },
-      { key: 'gas',   label: t('pad_gas'),   cls: 'touch-btn gas' }
+      {
+        key: 'joystick',
+        cls: 'joystick-zone',
+        html: '<div class="joystick-base"><div class="joystick-knob"></div></div>'
+      },
+      {
+        key: 'jump',
+        cls: 'touch-btn jump',
+        html: `<span class="btn-icon">🦘</span><span class="btn-lbl">${t('pad_jump')}</span>`
+      },
+      {
+        key: 'skill',
+        cls: 'touch-btn skill',
+        html: `<span class="btn-icon">⚡</span><span class="btn-lbl">${t('pad_skill')}</span>`
+      },
+      {
+        key: 'item',
+        cls: 'touch-btn item',
+        html: `<span class="btn-icon">🎁</span><span class="btn-lbl">${t('pad_item')}</span>`
+      }
     ];
 
     padDefs.forEach(def => {
@@ -109,7 +207,7 @@ const MobilePadManager = {
       const clone = document.createElement('div');
       clone.className = `${def.cls} editor-drag-btn`;
       clone.dataset.btnKey = def.key;
-      clone.textContent = def.label;
+      clone.innerHTML = def.html;
       clone.style.left = `${pos.leftPct}%`;
       clone.style.bottom = `${pos.bottomPx}px`;
       clone.style.transform = `scale(${layout.scale || 1.0})`;
@@ -155,19 +253,72 @@ const MobilePadManager = {
       writeSaveData();
       this.applySavedLayout();
       if (typeof showToast === 'function' && GameState.screenMode === 'race') {
-        showToast(getLang() === 'en' ? 'Touch layout saved!' : 'บันทึกตำแหน่งปุ่มเรียบร้อยแล้ว!');
+        showToast(getLang() === 'en' ? 'Touch layout saved!' : 'บันทึกตำแหน่งจอยและปุ่มเรียบร้อยแล้ว!');
       }
     }
     this.isEditing = false;
     document.getElementById('touch-editor-overlay')?.classList.add('hidden');
   },
 
+  bindJoystickEvents() {
+    const zone = document.getElementById('touch-joystick');
+    if (!zone) return;
+
+    zone.addEventListener('touchstart', e => {
+      e.preventDefault();
+      if (this.joyTouchId !== null) return;
+      const touch = e.changedTouches[0];
+      this.joyTouchId = touch.identifier;
+      zone.classList.add('active');
+      this.updateJoystickFromPoint(touch.clientX, touch.clientY);
+    }, { passive: false });
+
+    zone.addEventListener('touchmove', e => {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const touch = e.changedTouches[i];
+        if (touch.identifier === this.joyTouchId) {
+          this.updateJoystickFromPoint(touch.clientX, touch.clientY);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    const endJoy = e => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === this.joyTouchId) {
+          this.resetJoystick();
+          break;
+        }
+      }
+    };
+    zone.addEventListener('touchend', endJoy);
+    zone.addEventListener('touchcancel', endJoy);
+
+    let mouseDragging = false;
+    zone.addEventListener('mousedown', e => {
+      e.preventDefault();
+      mouseDragging = true;
+      zone.classList.add('active');
+      this.updateJoystickFromPoint(e.clientX, e.clientY);
+    });
+    window.addEventListener('mousemove', e => {
+      if (!mouseDragging) return;
+      this.updateJoystickFromPoint(e.clientX, e.clientY);
+    });
+    window.addEventListener('mouseup', () => {
+      if (!mouseDragging) return;
+      mouseDragging = false;
+      this.resetJoystick();
+    });
+  },
+
   init() {
     window.addEventListener('resize', () => this.checkOrientation());
     window.addEventListener('orientationchange', () => this.checkOrientation());
     this.checkOrientation();
+    this.bindJoystickEvents();
 
-    // Dragging handler
     const onMove = (clientX, clientY) => {
       if (!this.dragTarget) return;
       const w = window.innerWidth;
@@ -176,7 +327,7 @@ const MobilePadManager = {
       const elH = this.dragTarget.offsetHeight;
 
       const rawLeft = Math.max(4, Math.min(w - elW - 4, clientX - this.dragOffsetX));
-      const rawTop = Math.max(60, Math.min(h - elH - 4, clientY - this.dragOffsetY));
+      const rawTop = Math.max(54, Math.min(h - elH - 4, clientY - this.dragOffsetY));
 
       const leftPct = +((rawLeft / w) * 100).toFixed(2);
       const bottomPx = Math.round(h - (rawTop + elH));
@@ -201,7 +352,6 @@ const MobilePadManager = {
     }, { passive: false });
     window.addEventListener('touchend', onEnd);
 
-    // Scale slider live preview
     document.getElementById('touch-scale-slider')?.addEventListener('input', e => {
       const sc = parseFloat(e.target.value) || 1.0;
       document.querySelectorAll('#touch-editor-stage .editor-drag-btn').forEach(btn => {
@@ -218,7 +368,6 @@ const MobilePadManager = {
       this.closeLayoutEditor(true);
     });
 
-    // Fullscreen & Landscape Lock triggers
     ['btn-fullscreen-menu', 'btn-fullscreen-hud', 'btn-opt-fullscreen', 'btn-force-landscape'].forEach(id => {
       document.getElementById(id)?.addEventListener('click', () => {
         this.requestFullscreenAndLandscape();
@@ -232,7 +381,6 @@ const MobilePadManager = {
       this.openLayoutEditor();
     });
 
-    // Auto-enter fullscreen + landscape on first mobile touch if desired
     const autoFsOnce = () => {
       if (this.isMobileDevice() && !document.fullscreenElement) {
         this.requestFullscreenAndLandscape();

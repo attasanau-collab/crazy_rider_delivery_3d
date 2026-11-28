@@ -892,7 +892,7 @@ html, body {
 
 .glass-panel {
   width: 100%;
-  max-width: 620px;
+  max-width: 660px;
   max-height: 100%;
   overflow-y: auto;
   background: var(--glass-bg);
@@ -950,10 +950,20 @@ html, body {
   margin-bottom: 6px;
 }
 
-.stage-grid-5 {
+.stage-grid-10 {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
+  gap: 7px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.track-meta {
+  font-size: 0.62rem;
+  color: var(--accent-gold);
+  font-weight: 700;
+  margin-top: 2px;
 }
 
 .track-card {
@@ -1583,7 +1593,7 @@ html, body {
   .panel-header h2 { font-size: 0.96rem; }
   .panel-header p { font-size: 0.7rem; }
 
-  .stage-grid-5 { gap: 5px; }
+  .stage-grid-10 { gap: 5px; max-height: 155px; }
   .track-card { padding: 5px 4px; border-radius: 9px; }
   .stage-thumb { font-size: 1.05rem; margin-bottom: 2px; }
   .track-tag { font-size: 0.6rem; }

@@ -1194,11 +1194,12 @@ class Racer {
       const placeBonus = this.finishOrder === 1 ? 120 : (this.finishOrder === 2 ? 60 : 25);
       const cargoBonus = this.cargo * 35;
 
+      const stageMult = 1 + (GameState.stageIndex || 0) * 0.15;
       if (this.deliveredCorrectly) {
-        this.rewardEarned = Math.round((placeBonus + cargoBonus) * diffMult);
+        this.rewardEarned = Math.round((placeBonus + cargoBonus) * diffMult * stageMult);
         SoundFX.deliver(true);
       } else {
-        this.rewardEarned = Math.round(placeBonus * 0.35);
+        this.rewardEarned = Math.round(placeBonus * 0.35 * stageMult);
         SoundFX.deliver(false);
       }
 
@@ -1855,10 +1856,19 @@ function animate(now) {
     renderer.setScissor(0, 0, window.innerWidth, window.innerHeight);
 
     if (previewWorld) {
-      previewCamZ -= dt * 18;
+      previewCamZ -= dt * 22;
       if (previewCamZ < previewWorld.finishZ + 25) previewCamZ = 0;
-      cameraMenu.position.set(Math.sin(now * 0.0005) * 8, 8.5, previewCamZ + 14);
-      cameraMenu.lookAt(0, 1.5, previewCamZ - 18);
+      let trackCenterX = 0;
+      let trackCenterY = 0;
+      for (const p of previewWorld.platforms) {
+        if (previewCamZ <= p.zStart + 5 && previewCamZ >= p.zEnd - 5) {
+          trackCenterX = p.x;
+          trackCenterY = (p.yStart + p.yEnd) * 0.5;
+          break;
+        }
+      }
+      cameraMenu.position.set(trackCenterX + Math.sin(now * 0.0008) * 6, trackCenterY + 8.5, previewCamZ + 14);
+      cameraMenu.lookAt(trackCenterX, trackCenterY + 1.5, previewCamZ - 18);
       if (previewWorld.rotors) {
         previewWorld.rotors.forEach(r => { r.rotation.z += dt * 1.4; });
       }
@@ -1925,7 +1935,7 @@ function animate(now) {
     } else if (obs.type === 'sweeper') {
       obs.mesh.rotation.y = tSec * 2.4 * (obs.speedMult || 1) + obs.phase;
     } else if (obs.type === 'hammer') {
-      obs.mesh.rotation.y += dt * 3.2;
+      obs.mesh.rotation.y += dt * 2.8 * (obs.speedMult || 1);
     } else if (obs.type === 'pendulum' && obs.pivot) {
       obs.pivot.rotation.z = Math.sin(tSec * 2.5 * (obs.speedMult || 1) + obs.phase) * 0.85;
     }

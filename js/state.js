@@ -239,7 +239,7 @@ const DEFAULT_TOUCH_LAYOUT = {
 };
 
 const DEFAULT_SAVE = {
-  money: 9999999999,
+  money: 999999,
   color: '#ff3b30',
   selectedVehicle: 'scooter',
   ownedVehicles: ['scooter'],
